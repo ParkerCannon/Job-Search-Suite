@@ -167,6 +167,7 @@ export function parseLinkedInText(raw: string): Profile {
       name: asString(c.name ?? c.title),
       issuer: asString(c.authorityName ?? c.issuer ?? c.companyName),
       date: formatDate(c.timePeriod ?? c.date),
+      credentialId: asString(c.licenseNumber ?? c.credentialId ?? c.certificationId ?? c.idNumber),
     }));
 
   const projects = asArray(findValuesByKey(data, "projects")[0] ?? []);

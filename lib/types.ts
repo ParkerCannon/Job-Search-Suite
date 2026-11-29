@@ -33,6 +33,7 @@ export interface Certification {
   name: string;
   issuer: string;
   date: string;
+  credentialId: string;
 }
 
 export interface Project {
@@ -549,6 +550,11 @@ function normalizeCertification(value: unknown): Certification {
     name: asText(item.name),
     issuer: asText(item.issuer),
     date: asText(item.date),
+    credentialId:
+      asText(item.credentialId) ||
+      asText(item.certificationId) ||
+      asText(item.licenseNumber) ||
+      asText(item.idNumber),
   };
 }
 

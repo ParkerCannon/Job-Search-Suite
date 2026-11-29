@@ -448,19 +448,33 @@ function parseSkillGroups(lines: string[]): SkillGroup[] {
   }));
 }
 
-function parseCertifications(lines: string[]): { id: string; name: string; issuer: string; date: string }[] {
-  const certifications: { id: string; name: string; issuer: string; date: string }[] = [];
+type ParsedCertification = { id: string; name: string; issuer: string; date: string; credentialId: string };
+
+const CREDENTIAL_ID_PATTERN = /^(?:certification\s+id|credential\s+id|license\s*(?:number|no\.?|#)|id)\b\s*[:#]?\s*(.+)$/i;
+
+function credentialIdFrom(parts: string[]): string {
+  for (const part of parts) {
+    const match = part.match(CREDENTIAL_ID_PATTERN);
+    if (match) return match[1].trim();
+  }
+  return "";
+}
+
+function parseCertifications(lines: string[]): ParsedCertification[] {
+  const certifications: ParsedCertification[] = [];
   let pending: { date: string; lines: string[] } | null = null;
 
   function flush() {
     const current = pending;
     pending = null;
     if (!current?.lines.length) return;
+    const textLines = current.lines.filter((line) => !CREDENTIAL_ID_PATTERN.test(line));
     certifications.push({
       id: uid(),
-      name: current.lines[0],
-      issuer: current.lines.slice(1).join(" "),
+      name: textLines[0] ?? "",
+      issuer: textLines.slice(1).join(" "),
       date: current.date,
+      credentialId: credentialIdFrom(current.lines),
     });
   }
 
@@ -471,11 +485,14 @@ function parseCertifications(lines: string[]): { id: string; name: string; issue
     if (pieces.length > 1) {
       flush();
       const date = pieces.slice(1).find((part) => DATE_ONLY.test(part)) ?? "";
+      const credentialId = credentialIdFrom(pieces);
+      const details = pieces.slice(1).filter((part) => part !== date && !CREDENTIAL_ID_PATTERN.test(part));
       certifications.push({
         id: uid(),
-        name: pieces[0],
-        issuer: pieces.slice(1).filter((part) => part !== date).join(", "),
+        name: CREDENTIAL_ID_PATTERN.test(pieces[0]) ? "" : pieces[0],
+        issuer: details.join(", "),
         date,
+        credentialId,
       });
       continue;
     }

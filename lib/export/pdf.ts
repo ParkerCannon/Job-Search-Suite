@@ -299,7 +299,13 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   if (profile.certifications.length) {
     section("CERTIFICATIONS");
     for (const cert of profile.certifications) {
-      const value = [cert.name, cert.issuer, normalizeMonthYear(cert.date)]
+      const credential = cleanText(cert.credentialId);
+      const value = [
+        cert.name,
+        cert.issuer,
+        normalizeMonthYear(cert.date),
+        credential ? `ID ${credential}` : "",
+      ]
         .map((item) => cleanText(item))
         .filter(Boolean)
         .join(" | ");

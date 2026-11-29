@@ -205,6 +205,7 @@ export function profileFromLinkedInBundle(snapshot: LinkedInExportSnapshot): Pro
     name: cell(row, "Name"),
     issuer: cell(row, "Authority"),
     date: monthYear(cell(row, "Finished On", "Started On")),
+    credentialId: cell(row, "License Number", "Credential ID", "Certification ID", "ID"),
   }));
 
   const skills = findTable(snapshot, "skills");
@@ -300,7 +301,12 @@ export function mergeProfileSources(resume: Profile, linkedin: Profile): { profi
     resume.certifications,
     linkedin.certifications,
     (item) => item.name.toLowerCase(),
-    (left, right) => ({ ...left, issuer: left.issuer || right.issuer, date: left.date || right.date }),
+    (left, right) => ({
+      ...left,
+      issuer: left.issuer || right.issuer,
+      date: left.date || right.date,
+      credentialId: left.credentialId || right.credentialId,
+    }),
   );
 
   const skills = resume.skills.map((group) => ({ ...group, items: [...group.items] }));

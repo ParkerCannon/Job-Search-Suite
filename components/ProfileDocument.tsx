@@ -85,6 +85,7 @@ export default function ProfileDocument({
               <p key={c.id} className="mb-1.5 text-sm text-slate-300">
                 {[c.name, c.issuer].filter(Boolean).join(" — ")}
                 {c.date && <span className="text-slate-500"> · {c.date}</span>}
+                {c.credentialId && <span className="text-slate-500"> · ID {c.credentialId}</span>}
               </p>
             ))}
           </DocSection>

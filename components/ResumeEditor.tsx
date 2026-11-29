@@ -584,7 +584,7 @@ function CertificationsSection({ profile, update, controller, index, count }: Se
         action={
           <button
             className="btn-ghost text-xs"
-            onClick={() => update("certifications", [...profile.certifications, { id: uid(), name: "", issuer: "", date: "" }])}
+            onClick={() => update("certifications", [...profile.certifications, { id: uid(), name: "", issuer: "", date: "", credentialId: "" }])}
           >
             <Plus className="h-3.5 w-3.5" /> Add certification
           </button>
@@ -609,10 +609,15 @@ function CertificationsSection({ profile, update, controller, index, count }: Se
               label="certification"
               onRemove={() => update("certifications", profile.certifications.filter((_, idx) => idx !== i))}
             />
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field label="Name" value={cert.name} onChange={(v) => setCert(profile, i, { name: v }, update)} />
               <Field label="Issuer" value={cert.issuer} onChange={(v) => setCert(profile, i, { issuer: v }, update)} />
               <Field label="Date" value={cert.date} onChange={(v) => setCert(profile, i, { date: v }, update)} />
+              <Field
+                label="ID / License #"
+                value={cert.credentialId}
+                onChange={(v) => setCert(profile, i, { credentialId: v }, update)}
+              />
             </div>
           </SortableZone>
         ))}
