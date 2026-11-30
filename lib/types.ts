@@ -358,6 +358,9 @@ export const JOB_SOURCE_IDS: JobSourceId[] = [
 
 export type PdfPageMode = "single" | "multiple";
 
+export const PDF_FONT_SIZES = [9, 9.5, 10, 11, 12] as const;
+export type PdfFontSize = (typeof PDF_FONT_SIZES)[number];
+
 export interface AppSettings {
   ai: AiSettings;
   weights: Record<string, number>;

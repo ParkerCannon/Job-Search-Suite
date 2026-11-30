@@ -1,4 +1,4 @@
-import { flattenSkillGroups, type PdfPageMode, type Profile } from "../types";
+import { flattenSkillGroups, PDF_FONT_SIZES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
 
 const PAGE_WIDTH = 612; // US Letter, points
 const PAGE_HEIGHT = 792;
@@ -9,6 +9,12 @@ const BASE_BODY_SIZE = 10;
 const MIN_BODY_SIZE = 9.5;
 const BULLET_TEXT_INDENT = 14;
 const BULLET_GLYPH_INDENT = 3;
+
+function clampFontSize(value: number): number {
+  const min = PDF_FONT_SIZES[0];
+  const max = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1];
+  return Math.min(max, Math.max(min, value));
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ACTION_VERBS = new Set(
@@ -54,6 +60,7 @@ function safeFilename(name: string): string {
 function displayUrl(value: string): string {
   return cleanText(value)
     .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
     .replace(/\/+$/, "");
 }
 
@@ -61,6 +68,7 @@ function normalizeMonthYear(value: string): string {
   const text = cleanText(value).replace(/\s+/g, " ");
   if (!text) return "";
   if (/^(present|current|now)$/i.test(text)) return "Present";
+  if (/^(?:19|20)\d{2}$/.test(text)) return text;
 
   const named = text.match(/^([A-Za-z]{3,})\.?\s+((?:19|20)\d{2})$/);
   if (named) {
@@ -320,7 +328,7 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
         .map((value) => cleanText(value))
         .filter(Boolean)
         .join(", ");
-      writeEntry(title, dateRange(edu.startDate, edu.endDate, false), []);
+      writeEntry(title, dateRange(edu.startDate, edu.endDate, false), splitBullets(edu.details));
     }
   }
 
@@ -340,25 +348,26 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
 
 export async function exportProfilePdf(
   profile: Profile,
-  options: { pageMode?: PdfPageMode } = {},
+  options: { pageMode?: PdfPageMode; fontSize?: PdfFontSize | number } = {},
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
+  const explicitSize = typeof options.fontSize === "number";
+  const chosenSize = clampFontSize(options.fontSize ?? BASE_BODY_SIZE);
 
   const build = (candidate: Profile, margins: Margins, bodySize: number) =>
     renderCandidate(jsPDF, candidate, { margins, bodySize });
 
-  let doc = build(profile, { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, BASE_BODY_SIZE);
+  let doc = build(profile, { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, chosenSize);
 
-  if ((options.pageMode ?? "single") === "single") {
+  if ((options.pageMode ?? "single") === "single" && doc.getNumberOfPages() > 1) {
+    doc = build(trimLowValueBullets(profile), { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, chosenSize);
+
     if (doc.getNumberOfPages() > 1) {
-      doc = build(trimLowValueBullets(profile), { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, BASE_BODY_SIZE);
+      doc = build(trimLowValueBullets(profile), { x: TIGHT_MARGIN, y: TIGHT_MARGIN }, chosenSize);
     }
 
-    if (doc.getNumberOfPages() > 1) {
-      doc = build(trimLowValueBullets(profile), { x: TIGHT_MARGIN, y: TIGHT_MARGIN }, BASE_BODY_SIZE);
-    }
-
-    if (doc.getNumberOfPages() > 1) {
+    // Preserve an explicitly chosen size. Only the default auto-fits by shrinking.
+    if (doc.getNumberOfPages() > 1 && !explicitSize) {
       doc = build(trimLowValueBullets(profile), { x: TIGHT_MARGIN, y: TIGHT_MARGIN }, MIN_BODY_SIZE);
     }
   }

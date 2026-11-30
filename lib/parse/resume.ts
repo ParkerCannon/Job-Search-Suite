@@ -156,8 +156,8 @@ function extractContact(text: string): { email: string; phone: string; links: { 
   const links: { label: string; url: string }[] = [];
   const seen = new Set<string>();
   for (const match of text.matchAll(/(?<![\w@.])(?:https?:\/\/)?(?:www\.)?(linkedin\.com\/in\/[\w-]+|github\.com\/[\w-]+|[\w-]+\.(?:dev|io|com|net|org)(?:\/[\w/-]+)?)/gi)) {
-    const raw = match[0];
-    const url = raw.startsWith("http") ? raw : `https://${raw}`;
+    const normalized = match[0].replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+    const url = `https://${normalized}`;
     if (seen.has(url)) continue;
     seen.add(url);
     const label = url.includes("linkedin")
@@ -195,6 +195,53 @@ function looksLikeDateHeader(line: string): boolean {
   return DATE_RANGE.test(trimmed) || DATE_ONLY.test(trimmed) || (/[|]/.test(trimmed) && DATE_TOKEN.test(trimmed));
 }
 
+function isLocationOnly(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 120 || isBulletLine(trimmed) || isHeading(trimmed) || looksLikeDateHeader(trimmed)) {
+    return false;
+  }
+  return /,\s*[A-Z]{2}\b/.test(trimmed);
+}
+
+function looksLikeRoleHeader(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 140 || isBulletLine(trimmed) || isHeading(trimmed) || looksLikeDateHeader(trimmed)) {
+    return false;
+  }
+  if (!/^[A-Z&(]/.test(trimmed)) return false;
+  if (/[|]/.test(trimmed) || /\b(?:at|@)\b/i.test(trimmed)) return true;
+  const commaParts = trimmed.split(/\s*,\s*/).filter(Boolean);
+  return commaParts.length > 1 && commaParts[0].length <= 70;
+}
+
+function nextNonEmptyLine(lines: string[], index: number): string {
+  for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+    if (lines[cursor]) return lines[cursor];
+  }
+  return "";
+}
+
+/** Separates a date from the rest of a header line, e.g. "Present | Bountiful, UT". */
+function splitDateFromLine(line: string): { text: string; date: string } {
+  const trimmed = line.trim();
+  const range = trimmed.match(DATE_RANGE)?.[0] ?? "";
+  let date = range;
+  let text = range ? trimmed.replace(range, "") : trimmed;
+  if (!range) {
+    const token = trimmed.match(DATE_TOKEN)?.[0] ?? "";
+    if (token) {
+      date = token;
+      text = text.replace(token, "");
+    }
+  }
+  text = text
+    .replace(/^\s*[|•·—–]\s*/, "")
+    .replace(/\s*[|•·—–]\s*$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { text, date };
+}
+
 function splitTitleCompany(line: string): { title: string; company: string } {
   const parts = line.split(/\s*[|]\s*/).map((part) => part.trim()).filter(Boolean);
   if (parts.length > 1) return { title: parts[0], company: parts.slice(1).join(", ") };
@@ -228,8 +275,8 @@ function joinDescription(lines: string[]): string {
 function parseExperienceBlocks(lines: string[]): Experience[] {
   const blocks: string[][] = [];
   let current: string[] = [];
-
   let sawBullet = false;
+
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (!line) continue;
@@ -238,16 +285,23 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
       current.push(line);
       continue;
     }
-    // A plain line is a new role only when a date line follows it. A wrapped
-    // bullet continuation ("workflows on schedule.") has no date after it.
-    const followedByDate = index + 1 < lines.length && looksLikeDateHeader(lines[index + 1]);
-    if (sawBullet && current.length && followedByDate) {
+
+    const next = nextNonEmptyLine(lines, index);
+    // A role can start with a date line or with just a location line. Wrapped
+    // bullet prose fails looksLikeRoleHeader(), so it stays in the same block.
+    const startsNewRole =
+      sawBullet &&
+      current.length > 0 &&
+      looksLikeRoleHeader(line) &&
+      (Boolean(next && looksLikeDateHeader(next)) || Boolean(next && isLocationOnly(next)));
+
+    if (startsNewRole) {
       blocks.push(current);
       current = [];
       sawBullet = false;
     } else if (
       looksLikeDateHeader(line) &&
-      current.length &&
+      current.length > 0 &&
       current.some((item) => looksLikeDateHeader(item))
     ) {
       // No-bullet format: a second date line starts a new role.
@@ -260,56 +314,62 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
   if (current.length) blocks.push(current);
 
   return blocks.slice(0, 20).map((block) => {
-    const allDates = block.flatMap((line) => line.match(DATE_RANGE) ?? []);
-    const [startDate, endDate] = extractDates(allDates[0] ?? "");
-
     const firstBullet = block.findIndex((line) => isBulletLine(line));
     const headerRaw = firstBullet >= 0 ? block.slice(0, firstBullet) : block.slice(0, Math.min(3, block.length));
     const descriptionLines = firstBullet >= 0 ? block.slice(firstBullet) : block.slice(headerRaw.length);
 
-    const dateLines = headerRaw.filter((line) => looksLikeDateHeader(line));
-    const nameLines = headerRaw.filter((line) => !looksLikeDateHeader(line));
-    const locationLine = nameLines.find((line) => /,\s*[A-Z]{2}\b/.test(line));
-    const titleLines = nameLines.filter((line) => line !== locationLine);
+    const headerParts = headerRaw.map(splitDateFromLine);
+    const nameParts = headerParts.map((part) => part.text).filter(Boolean);
+    const headerDates = headerParts.map((part) => part.date).filter(Boolean);
+    const headerRange = headerDates.map((date) => date.match(DATE_RANGE)?.[0]).find(Boolean) ?? "";
+
+    const location = nameParts.find((part) => /,\s*[A-Z]{2}\b/.test(part)) ?? "";
+    const titleParts = nameParts.filter((part) => part !== location);
 
     let title = "";
     let company = "";
-    let location = locationLine ?? "";
-
-    if (titleLines.length) {
+    if (titleParts.length) {
       if (
-        titleLines.length > 1 &&
-        !/[|,@]/.test(titleLines[0]) &&
-        !/\b(?:at|@)\b/i.test(titleLines[0])
+        titleParts.length > 1 &&
+        !/[|,@]/.test(titleParts[0]) &&
+        !/\b(?:at|@)\b/i.test(titleParts[0])
       ) {
-        title = titleLines[0];
-        company = titleLines.slice(1).join(", ");
+        title = titleParts[0];
+        company = titleParts.slice(1).join(", ");
       } else {
-        const parsed = splitTitleCompany(titleLines.join(" "));
+        const parsed = splitTitleCompany(titleParts.join(" "));
         title = parsed.title;
         company = parsed.company;
       }
     }
 
-    for (const line of dateLines) {
-      const cleaned = line
-        .replace(DATE_RANGE, "")
-        .replace(/^[|•·—–]\s*/, "")
-        .replace(/[|•·—–]\s*$/, "")
-        .replace(/\s{2,}/g, " ")
-        .trim();
-      const pieces = cleaned.split(/\s*[|]\s*/).filter(Boolean);
-      if (!pieces.length) continue;
-      if (!titleLines.length) {
-        title = title || pieces[0];
-        company = company || pieces[1] || "";
-        location = location || pieces.slice(2).join(", ");
-      } else if (!company && pieces.length > 1 && !/,\s*[A-Z]{2}\b/.test(pieces[0])) {
-        company = pieces[0];
-        location = location || pieces.slice(1).join(", ");
-      } else {
-        location = location || pieces.join(", ");
+    const descriptionText = joinDescription(descriptionLines);
+    const bulletRange = descriptionText.match(DATE_RANGE)?.[0] ?? "";
+
+    let startDate = "";
+    let endDate = "";
+    if (headerRange) {
+      [startDate, endDate] = extractDates(headerRange);
+    } else if (bulletRange) {
+      [startDate, endDate] = extractDates(bulletRange);
+    } else {
+      const token = headerDates.find((date) => /present|current|now/i.test(date)) ?? headerDates[0] ?? "";
+      if (/present|current|now/i.test(token)) {
+        endDate = "Present";
+      } else if (token) {
+        const [start, end] = extractDates(token);
+        startDate = start;
+        endDate = end;
       }
+    }
+
+    let description = descriptionText;
+    if (bulletRange && !headerRange) {
+      description = description
+        .replace(bulletRange, "")
+        .replace(/^\s*\(\s*\)\s*/gm, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
     }
 
     return {
@@ -320,7 +380,7 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
       startDate,
       endDate,
       current: /present|current|now/i.test(`${startDate} ${endDate}`),
-      description: joinDescription(descriptionLines),
+      description,
     };
   });
 }
