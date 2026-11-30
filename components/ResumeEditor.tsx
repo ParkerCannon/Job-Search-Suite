@@ -735,7 +735,9 @@ function TextArea({ label, hint, value, onChange, rows, placeholder }: { label: 
 
 function splitDescriptionBullets(value: string): string[] {
   const lines = (value ?? "").replace(/\r\n?/g, "\n").split("\n");
-  return lines.map((line) => line.replace(/^\s*[-•*]\s+/, "").trim());
+  // Keep each bullet exactly as typed. Trimming here would swallow trailing
+  // spaces as soon as the controlled textarea re-rendered.
+  return lines.map((line) => line.replace(/^\s*[-•*]\s+/, ""));
 }
 
 function BulletFields({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
