@@ -1,11 +1,9 @@
-import { flattenSkillGroups, PDF_FONT_SIZES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
+import { flattenSkillGroups, PDF_FONT_SIZES, PDF_MARGIN_INCHES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
 
 const PAGE_WIDTH = 612; // US Letter, points
 const PAGE_HEIGHT = 792;
-const BASE_MARGIN_X = 54; // 0.75in
-const BASE_MARGIN_Y = 43.2; // 0.6in
-const TIGHT_MARGIN = 36; // 0.5in
-const BASE_BODY_SIZE = 10;
+const POINTS_PER_INCH = 72;
+const BASE_BODY_SIZE = 11;
 const MIN_BODY_SIZE = 9.5;
 const BULLET_TEXT_INDENT = 14;
 const BULLET_GLYPH_INDENT = 3;
@@ -14,6 +12,15 @@ function clampFontSize(value: number): number {
   const min = PDF_FONT_SIZES[0];
   const max = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1];
   return Math.min(max, Math.max(min, value));
+}
+
+function clampMarginPoints(value: number): number {
+  const inches = Math.min(PDF_MARGIN_INCHES.max, Math.max(PDF_MARGIN_INCHES.min, value));
+  return Math.round(inches * POINTS_PER_INCH * 10) / 10;
+}
+
+function scaleSize(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -133,7 +140,13 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   const top = marginY + 20;
   const bottom = PAGE_HEIGHT - marginY;
   const leading = options.bodySize + 3;
-  const metaSize = Math.min(9.5, options.bodySize);
+  const nameSize = scaleSize(options.bodySize * 2);
+  const nameLeading = scaleSize(nameSize * 0.75);
+  const headingSize = scaleSize(Math.max(10, options.bodySize + 1));
+  const headingLeading = headingSize + 4;
+  const contactSize = scaleSize(Math.max(8.5, options.bodySize - 1));
+  const contactLeading = contactSize + 2;
+  const metaSize = contactSize;
   let y = top;
 
   doc.setProperties({
@@ -194,17 +207,17 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   }
 
   function section(title: string) {
-    ensureSpace(38);
+    ensureSpace(headingSize + 26);
     y += 9;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
+    doc.setFontSize(headingSize);
     doc.setTextColor(ACCENT[0], ACCENT[1], ACCENT[2]);
     doc.text(title, marginX, y);
     y += 5;
     doc.setDrawColor(ACCENT[0], ACCENT[1], ACCENT[2]);
     doc.setLineWidth(0.75);
     doc.line(marginX, y, PAGE_WIDTH - marginX, y);
-    y += 14;
+    y += headingSize + 2;
   }
 
   function writeBullet(text: string) {
@@ -263,20 +276,20 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   }
 
   // Header: centered name, target title, and two plain-text contact lines.
-  writeCentered(profile.name || "Your Name", contentWidth, 20, 15, "bold", ACCENT);
-  writeCentered(profile.headline, contentWidth, 11, 15, "normal", BODY);
+  writeCentered(profile.name || "Your Name", contentWidth, nameSize, nameLeading, "bold", ACCENT);
+  writeCentered(profile.headline, contentWidth, headingSize, headingLeading, "normal", BODY);
 
   const lineOne = [profile.location, profile.phone, profile.email]
     .map((value) => cleanText(value))
     .filter(Boolean)
     .join(" | ");
-  writeCentered(lineOne, contentWidth, 9, 12, "normal", MUTED);
+  writeCentered(lineOne, contentWidth, contactSize, contactLeading, "normal", MUTED);
 
   const links = profile.links
     .map((link) => displayUrl(link.url))
     .filter(Boolean);
   const lineTwo = links.join(" | ");
-  writeCentered(lineTwo, contentWidth, 9, 12, "normal", MUTED);
+  writeCentered(lineTwo, contentWidth, contactSize, contactLeading, "normal", MUTED);
 
   const summary = cleanText(profile.summary).replace(/\s+/g, " ");
   if (summary) {
@@ -348,27 +361,25 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
 
 export async function exportProfilePdf(
   profile: Profile,
-  options: { pageMode?: PdfPageMode; fontSize?: PdfFontSize | number } = {},
+  options: { pageMode?: PdfPageMode; fontSize?: PdfFontSize | number; marginInches?: number } = {},
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
   const explicitSize = typeof options.fontSize === "number";
   const chosenSize = clampFontSize(options.fontSize ?? BASE_BODY_SIZE);
+  const marginPoints = clampMarginPoints(options.marginInches ?? PDF_MARGIN_INCHES.default);
+  const margins: Margins = { x: marginPoints, y: marginPoints };
 
-  const build = (candidate: Profile, margins: Margins, bodySize: number) =>
+  const build = (candidate: Profile, bodySize: number) =>
     renderCandidate(jsPDF, candidate, { margins, bodySize });
 
-  let doc = build(profile, { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, chosenSize);
+  let doc = build(profile, chosenSize);
 
   if ((options.pageMode ?? "single") === "single" && doc.getNumberOfPages() > 1) {
-    doc = build(trimLowValueBullets(profile), { x: BASE_MARGIN_X, y: BASE_MARGIN_Y }, chosenSize);
+    doc = build(trimLowValueBullets(profile), chosenSize);
 
-    if (doc.getNumberOfPages() > 1) {
-      doc = build(trimLowValueBullets(profile), { x: TIGHT_MARGIN, y: TIGHT_MARGIN }, chosenSize);
-    }
-
-    // Preserve an explicitly chosen size. Only the default auto-fits by shrinking.
+    // Preserve an explicitly chosen size and margin. Only the default auto-fits by shrinking.
     if (doc.getNumberOfPages() > 1 && !explicitSize) {
-      doc = build(trimLowValueBullets(profile), { x: TIGHT_MARGIN, y: TIGHT_MARGIN }, MIN_BODY_SIZE);
+      doc = build(trimLowValueBullets(profile), MIN_BODY_SIZE);
     }
   }
 

@@ -361,6 +361,13 @@ export type PdfPageMode = "single" | "multiple";
 export const PDF_FONT_SIZES = [9, 9.5, 10, 11, 12] as const;
 export type PdfFontSize = (typeof PDF_FONT_SIZES)[number];
 
+export const PDF_MARGIN_INCHES = {
+  min: 0.5,
+  max: 1,
+  step: 0.05,
+  default: 0.75,
+} as const;
+
 export interface AppSettings {
   ai: AiSettings;
   weights: Record<string, number>;

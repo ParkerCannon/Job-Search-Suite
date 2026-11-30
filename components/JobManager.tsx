@@ -20,7 +20,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { PDF_FONT_SIZES, type JobDescription, type KeywordAnalysis, type PdfFontSize, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type StoredProfile } from "@/lib/types";
+import { PDF_FONT_SIZES, PDF_MARGIN_INCHES, type JobDescription, type KeywordAnalysis, type PdfFontSize, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type StoredProfile } from "@/lib/types";
 import { exportProfilePdf } from "@/lib/export/pdf";
 import ProfileDocument from "./ProfileDocument";
 import ResumeEditor from "./ResumeEditor";
@@ -63,9 +63,11 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [draft, setDraft] = useProfileDraft(profiles.active);
   const [pdfExportOpen, setPdfExportOpen] = useState(false);
-  const [pdfFontSize, setPdfFontSize] = useState<PdfFontSize>(10);
+  const [pdfFontSize, setPdfFontSize] = useState<PdfFontSize>(11);
+  const [pdfMarginInches, setPdfMarginInches] = useState<number>(PDF_MARGIN_INCHES.default);
   const [exportingPdf, setExportingPdf] = useState(false);
   const requestId = useRef(0);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   const availableSources = useMemo(
     () => (["active", "imported"] as ProfileSource[]).filter((s) => Boolean(profiles[s])),
@@ -105,8 +107,17 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setPdfExportOpen(false);
     };
+    const onPointerDown = (event: PointerEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setPdfExportOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [pdfExportOpen]);
 
   const profile = profiles[resumeSource];
@@ -143,12 +154,12 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
     if (resumeSource === "active") void analyze(rawText, "active");
   }
 
-  async function exportResume(fontSize: PdfFontSize) {
+  async function exportResume(fontSize: PdfFontSize, marginInches: number) {
     setExportingPdf(true);
     try {
       await onSaveProfile(draft);
       if (resumeSource === "active") void analyze(rawText, "active");
-      await exportProfilePdf(draft, { pageMode: pdfPageMode, fontSize });
+      await exportProfilePdf(draft, { pageMode: pdfPageMode, fontSize, marginInches });
     } finally {
       setExportingPdf(false);
       setPdfExportOpen(false);
@@ -334,69 +345,103 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
               {busy === "profile" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               Save changes
             </button>
-            <button className="btn-primary text-xs" disabled={busy === "profile" || !draft.name.trim()} onClick={() => setPdfExportOpen(true)}>
-              <Download className="h-4 w-4" /> Export as PDF
-            </button>
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                className="btn-primary text-xs"
+                disabled={busy === "profile" || !draft.name.trim()}
+                aria-haspopup="dialog"
+                aria-expanded={pdfExportOpen}
+                onClick={() => setPdfExportOpen((open) => !open)}
+              >
+                <Download className="h-4 w-4" /> Export as PDF
+              </button>
+              {pdfExportOpen && (
+                <div
+                  className="card absolute bottom-full right-0 z-50 mb-3 w-[22rem] max-w-[calc(100vw-2rem)] p-5 shadow-2xl"
+                  role="dialog"
+                  aria-labelledby="pdf-export-title"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 id="pdf-export-title" className="text-base font-semibold text-white">Export as PDF</h2>
+                      <p className="muted mt-1 text-xs">Sizes and margins stay ATS-safe.</p>
+                    </div>
+                    <button type="button" aria-label="Close export dialog" className="btn-ghost p-1" onClick={() => setPdfExportOpen(false)}>
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Body font size</span>
+                      <span className="text-[11px] text-slate-500">Default 11 pt</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Body font size">
+                      {PDF_FONT_SIZES.map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          role="radio"
+                          aria-checked={pdfFontSize === size}
+                          onClick={() => setPdfFontSize(size)}
+                          className={`rounded-lg border px-1 py-2 text-xs font-medium transition ${
+                            pdfFontSize === size
+                              ? "border-accent-400/60 bg-accent-500/15 text-accent-300"
+                              : "border-white/10 bg-white/[0.02] text-slate-300 hover:border-white/20 hover:text-white"
+                          }`}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[11px] text-slate-500">pt · names and headings scale with this size</p>
+                  </div>
+
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Page margins</span>
+                      <span className="text-xs font-medium text-accent-300">{pdfMarginInches.toFixed(2)} in</span>
+                    </div>
+                    <input
+                      id="pdf-margin"
+                      type="range"
+                      min={PDF_MARGIN_INCHES.min}
+                      max={PDF_MARGIN_INCHES.max}
+                      step={PDF_MARGIN_INCHES.step}
+                      value={pdfMarginInches}
+                      aria-label="Page margins in inches"
+                      aria-valuetext={`${pdfMarginInches.toFixed(2)} inches`}
+                      onChange={(event) => setPdfMarginInches(Number(event.target.value))}
+                      className="w-full accent-accent-500"
+                    />
+                    <div className="mt-1 flex justify-between text-[10px] text-slate-500">
+                      <span>0.5 in</span>
+                      <span>1 in</span>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 text-[11px] text-slate-500">Your size and margin are kept in both page modes.</p>
+
+                  <div className="mt-4 flex justify-end gap-2">
+                    <button type="button" className="btn-ghost text-xs" onClick={() => setPdfExportOpen(false)}>Cancel</button>
+                    <button
+                      type="button"
+                      className="btn-primary text-xs"
+                      disabled={exportingPdf || busy === "profile"}
+                      onClick={() => void exportResume(pdfFontSize, pdfMarginInches)}
+                    >
+                      {exportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                      Export PDF
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <ResumeEditor profile={draft} onChange={setDraft} />
       </div>
 
-      {pdfExportOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPdfExportOpen(false);
-          }}
-        >
-          <div className="card w-full max-w-md p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="pdf-export-title">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="pdf-export-title" className="text-lg font-semibold text-white">Export as PDF</h2>
-                <p className="muted mt-1 text-sm">Choose the body font size. Headings and contact details stay ATS-safe.</p>
-              </div>
-              <button type="button" aria-label="Close export dialog" className="btn-ghost p-1" onClick={() => setPdfExportOpen(false)}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Body font size">
-              {PDF_FONT_SIZES.map((size) => (
-                <button
-                  key={size}
-                  type="button"
-                  role="radio"
-                  aria-checked={pdfFontSize === size}
-                  onClick={() => setPdfFontSize(size)}
-                  className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${
-                    pdfFontSize === size
-                      ? "border-accent-400/60 bg-accent-500/15 text-accent-300"
-                      : "border-white/10 bg-white/[0.02] text-slate-300 hover:border-white/20 hover:text-white"
-                  }`}
-                >
-                  {size} pt{size === 10 ? " · Standard" : ""}
-                </button>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-slate-500">
-              Your choice is kept even in 1-page mode; a long resume may then span multiple pages.
-            </p>
-
-            <div className="mt-6 flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => setPdfExportOpen(false)}>Cancel</button>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={exportingPdf || busy === "profile"}
-                onClick={() => void exportResume(pdfFontSize)}
-              >
-                {exportingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                Export PDF
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
