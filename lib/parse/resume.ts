@@ -388,22 +388,35 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
 function parseEducationBlocks(lines: string[]): Education[] {
   const blocks: string[][] = [];
   let current: string[] = [];
+  let sawAnchor = false;
   const isAnchor = (line: string) =>
     DATE_RANGE.test(line) || DATE_ONLY.test(line.trim()) || (/[|]/.test(line) && DATE_TOKEN.test(line));
+  const degreeRe = /\b(?:bachelor|master|doctor|ph\.?d|mba|b\.?s\.?|m\.?s\.?|b\.?a\.?|m\.?a\.?|associate(?:s|d)?|diploma|certificate)\b/i;
+  const schoolRe = /university|college|institute|school|academy/i;
+  const isHeader = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed || isAnchor(trimmed) || trimmed.length > 160) return false;
+    return degreeRe.test(trimmed) || (schoolRe.test(trimmed) && /,/.test(trimmed));
+  };
 
   for (const line of lines) {
     if (!line) continue;
-    if (isAnchor(line) && current.length) {
-      blocks.push([...current, line]);
-      current = [];
-    } else {
+    if (isAnchor(line)) {
       current.push(line);
+      sawAnchor = true;
+      continue;
     }
+    // A date line belongs to the degree above it. Only a new degree/school
+    // header starts another education entry.
+    if (current.length && isHeader(line) && (sawAnchor || current.some((item) => isHeader(item)))) {
+      blocks.push(current);
+      current = [];
+      sawAnchor = false;
+    }
+    current.push(line);
   }
   if (current.length) blocks.push(current);
 
-  const degreeRe = /\b(?:bachelor|master|doctor|ph\.?d|mba|b\.?s\.?|m\.?s\.?|b\.?a\.?|m\.?a\.?|associate(?:s|d)?|diploma|certificate)\b/i;
-  const schoolRe = /university|college|institute|school|academy/i;
   return blocks.slice(0, 12).map((block) => {
     const anchorIndex = block.findIndex((line) => isAnchor(line));
     const anchor = anchorIndex >= 0 ? block[anchorIndex] : "";
