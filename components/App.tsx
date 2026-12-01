@@ -20,6 +20,7 @@ import type {
   LinkedInExportSnapshot,
   Profile,
   ProfileImportPreview,
+  ProfileLinksSettings,
   ProfileSource,
   StoredProfile,
   TitlesPayload,
@@ -251,19 +252,30 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
     return store.analyzeKeywords(rawText, source);
   }
 
-  async function saveAppSettings(next: AppSettings) {
+  async function saveAppSettings(next: AppSettings): Promise<boolean> {
     setBusy("settings");
     try {
       const saved = await store.saveSettings(next);
       setSettings(saved);
       await loadAll();
       notify("Settings saved.");
+      return true;
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save settings.", true);
+      return false;
     } finally {
       setBusy(null);
     }
   }
+
+  const saveProfileLinks = useCallback(
+    async (links: Partial<ProfileLinksSettings>): Promise<AppSettings> => {
+      const saved = await store.saveProfileLinks(links);
+      setSettings(saved);
+      return saved;
+    },
+    [store],
+  );
 
   async function requestUpdate(): Promise<{ output: string; changed: boolean }> {
     const response = await fetch("/api/update", { method: "POST" });
@@ -428,6 +440,7 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   settings={settings}
                   busy={busy}
                   onSave={saveAppSettings}
+                  onSaveProfileLinks={saveProfileLinks}
                   staticMode={store.mode === "local"}
                   onUpdate={store.mode === "local" ? undefined : requestUpdate}
                   onExportBackup={

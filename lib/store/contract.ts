@@ -6,6 +6,7 @@ import type {
   LinkedInExportSnapshot,
   Profile,
   ProfileImportPreview,
+  ProfileLinksSettings,
   ProfileSource,
   StoredProfile,
   TitlesPayload,
@@ -37,6 +38,7 @@ export interface AppStore {
   runAnalysis(jobId: string, source: ProfileSource): Promise<AtsAnalysisRecord>;
   analyzeKeywords(rawText: string, source: ProfileSource): Promise<KeywordAnalysis>;
   saveSettings(next: AppSettings): Promise<AppSettings>;
+  saveProfileLinks(links: Partial<ProfileLinksSettings>): Promise<AppSettings>;
   exportBackup?(): Promise<string> | string;
   importBackup?(json: string): Promise<void>;
   clearLocalData?(): Promise<void>;

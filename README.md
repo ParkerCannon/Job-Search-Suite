@@ -193,7 +193,7 @@ package.json                    Scripts and Node engine requirement
 
 ## Profile shortcuts
 
-Add your LinkedIn and Indeed profile URLs in **Settings → Profile shortcuts**. The **Overview** tab then shows direct links that open each profile in a new tab. If no LinkedIn URL is set, the app uses one found in an imported LinkedIn profile when available.
+Add your LinkedIn and Indeed profile URLs in **Settings → Profile shortcuts**. These two links save automatically as you type (a bare `linkedin.com/in/name` is stored with `https://`), so they survive reloads and app restarts without pressing **Save settings**. The **Overview** tab then shows direct links that open each profile in a new tab. If no LinkedIn URL is set, the app uses one found in an imported LinkedIn profile when available.
 
 ## Possible next steps
 

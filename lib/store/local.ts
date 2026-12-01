@@ -20,6 +20,7 @@ import {
   type LinkedInExportSnapshot,
   type Profile,
   type ProfileImportPreview,
+  type ProfileLinksSettings,
   type ProfileSource,
   type StoredProfile,
 } from "@/lib/types";
@@ -403,6 +404,22 @@ class LocalStore implements AppStore {
     const normalized = readSettings(next);
     this.secrets = readSecrets(normalized);
     this.load().settings = withoutSecrets(normalized);
+    this.persist();
+    return this.settings();
+  }
+
+  async saveProfileLinks(links: Partial<ProfileLinksSettings>): Promise<AppSettings> {
+    const state = this.load();
+    const merged = { ...state.settings.profileLinks, ...links };
+    state.settings = withoutSecrets(
+      readSettings({
+        ...state.settings,
+        profileLinks: {
+          linkedin: asText(merged.linkedin).trim(),
+          indeed: asText(merged.indeed).trim(),
+        },
+      }),
+    );
     this.persist();
     return this.settings();
   }

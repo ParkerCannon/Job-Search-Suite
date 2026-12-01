@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertCircle,
+  CheckCircle2,
   Download,
   KeyRound,
   Link2,
@@ -18,19 +19,41 @@ import {
 } from "lucide-react";
 import { JOB_SOURCE_META } from "@/lib/jobs/sourceInfo";
 import { DEFAULT_JOB_DISCOVERY_SETTINGS, JOB_SOURCE_IDS } from "@/lib/types";
-import type { AiSettings, AppSettings, JobDiscoverySettings, JobSourceId } from "@/lib/types";
+import type { AiSettings, AppSettings, JobDiscoverySettings, JobSourceId, ProfileLinksSettings } from "@/lib/types";
 import { Card, SectionHeader } from "./ui";
 
 type Props = {
   settings: AppSettings;
   busy: string | null;
-  onSave: (settings: AppSettings) => Promise<void>;
+  onSave: (settings: AppSettings) => Promise<boolean | void>;
+  onSaveProfileLinks: (links: Partial<ProfileLinksSettings>) => Promise<AppSettings>;
   staticMode?: boolean;
   onExportBackup?: () => Promise<void>;
   onImportBackup?: (json: string) => Promise<void>;
   onClearLocalData?: () => Promise<void>;
   onUpdate?: () => Promise<{ output: string; changed: boolean }>;
 };
+
+const EMPTY_PROFILE_LINKS: ProfileLinksSettings = { linkedin: "", indeed: "" };
+
+function normalizeProfileLink(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  // Keep existing schemes untouched; otherwise add https so the Overview link
+  // is clickable even when someone pastes "linkedin.com/in/name".
+  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+function normalizeProfileLinks(links: Partial<ProfileLinksSettings> | null | undefined): ProfileLinksSettings {
+  return {
+    linkedin: normalizeProfileLink(links?.linkedin ?? ""),
+    indeed: normalizeProfileLink(links?.indeed ?? ""),
+  };
+}
+
+function sameProfileLinks(left: ProfileLinksSettings, right: ProfileLinksSettings): boolean {
+  return left.linkedin === right.linkedin && left.indeed === right.indeed;
+}
 
 const WEIGHT_LABELS: { key: string; label: string; description: string }[] = [
   { key: "keywords", label: "Keyword coverage", description: "Terms from the job description found in your resume" },
@@ -46,24 +69,159 @@ const parseList = (value: string): string[] =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-export default function SettingsPanel({ settings, busy, onSave, staticMode = false, onExportBackup, onImportBackup, onClearLocalData, onUpdate }: Props) {
+export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLinks, staticMode = false, onExportBackup, onImportBackup, onClearLocalData, onUpdate }: Props) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
   const [updating, setUpdating] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
+  const [linkStatus, setLinkStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [linkError, setLinkError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const initialLinks = settings.profileLinks ?? EMPTY_PROFILE_LINKS;
+  const linksRef = useRef<ProfileLinksSettings>(normalizeProfileLinks(initialLinks));
+  const pendingLinksRef = useRef<ProfileLinksSettings | null>(null);
+  const lastRequestedLinksRef = useRef<ProfileLinksSettings>({ ...initialLinks });
+  const lastSavedLinksRef = useRef<ProfileLinksSettings>({ ...initialLinks });
+  const linkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const mountedRef = useRef(true);
+  const saveLinksRef = useRef(onSaveProfileLinks);
   const total = Object.values(draft.weights).reduce((a, b) => a + b, 0);
   const discovery = draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS;
+
+  useEffect(() => {
+    saveLinksRef.current = onSaveProfileLinks;
+  }, [onSaveProfileLinks]);
+
+  const flushLinks = useCallback(() => {
+    if (linkTimerRef.current) {
+      clearTimeout(linkTimerRef.current);
+      linkTimerRef.current = null;
+    }
+    const pending = pendingLinksRef.current;
+    if (!pending) return;
+    pendingLinksRef.current = null;
+    const next = normalizeProfileLinks(pending);
+
+    if (sameProfileLinks(next, lastSavedLinksRef.current)) {
+      if (mountedRef.current) setLinkStatus("saved");
+      return;
+    }
+    if (sameProfileLinks(next, lastRequestedLinksRef.current)) return;
+
+    lastRequestedLinksRef.current = next;
+    if (mountedRef.current) {
+      setLinkStatus("saving");
+      setLinkError("");
+    }
+    saveChainRef.current = saveChainRef.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await saveLinksRef.current(next);
+          lastSavedLinksRef.current = next;
+          if (mountedRef.current) setLinkStatus("saved");
+        } catch (error) {
+          lastRequestedLinksRef.current = lastSavedLinksRef.current;
+          if (mountedRef.current) {
+            setLinkStatus("error");
+            setLinkError(error instanceof Error ? error.message : "Could not save these links.");
+          }
+        }
+      });
+  }, []);
+
+  const scheduleLinksSave = useCallback(
+    (links: ProfileLinksSettings) => {
+      pendingLinksRef.current = normalizeProfileLinks(links);
+      if (mountedRef.current) {
+        setLinkStatus("idle");
+        setLinkError("");
+      }
+      if (linkTimerRef.current) clearTimeout(linkTimerRef.current);
+      linkTimerRef.current = setTimeout(() => {
+        linkTimerRef.current = null;
+        flushLinks();
+      }, 700);
+    },
+    [flushLinks],
+  );
+
+  useEffect(() => {
+    const raw = settings.profileLinks ?? EMPTY_PROFILE_LINKS;
+    const next = normalizeProfileLinks(raw);
+    const activeId = typeof document === "undefined" ? "" : document.activeElement?.id;
+    if (activeId === "profile-link-linkedin" || activeId === "profile-link-indeed") return;
+    linksRef.current = next;
+    setDraft((current) =>
+      sameProfileLinks(current.profileLinks ?? EMPTY_PROFILE_LINKS, next)
+        ? current
+        : { ...current, profileLinks: next },
+    );
+    if (!sameProfileLinks(next, raw)) scheduleLinksSave(next);
+  }, [scheduleLinksSave, settings.profileLinks]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (linkTimerRef.current) {
+        clearTimeout(linkTimerRef.current);
+        linkTimerRef.current = null;
+      }
+      const pending = pendingLinksRef.current;
+      pendingLinksRef.current = null;
+      if (!pending) return;
+      const next = normalizeProfileLinks(pending);
+      if (sameProfileLinks(next, lastSavedLinksRef.current)) return;
+      lastRequestedLinksRef.current = next;
+      // Finish the save even when the user leaves Settings immediately.
+      void saveLinksRef.current(next).catch(() => {});
+    };
+  }, []);
 
   const setAi = (patch: Partial<AiSettings>) => setDraft((d) => ({ ...d, ai: { ...d.ai, ...patch } }));
   const setDiscovery = (patch: Partial<JobDiscoverySettings>) =>
     setDraft((d) => ({ ...d, jobDiscovery: { ...(d.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS), ...patch } }));
-  const setProfileLink = (key: "linkedin" | "indeed", value: string) =>
-    setDraft((d) => ({
-      ...d,
-      profileLinks: { ...(d.profileLinks ?? { linkedin: "", indeed: "" }), [key]: value.trim() },
-    }));
+  const setProfileLink = (key: "linkedin" | "indeed", value: string) => {
+    const nextLinks = { ...linksRef.current, [key]: value };
+    linksRef.current = nextLinks;
+    setDraft((current) => ({ ...current, profileLinks: nextLinks }));
+    scheduleLinksSave(nextLinks);
+  };
+  const commitProfileLink = (key: "linkedin" | "indeed") => {
+    const nextLinks = normalizeProfileLinks(linksRef.current);
+    linksRef.current = nextLinks;
+    setDraft((current) => ({ ...current, profileLinks: nextLinks }));
+    pendingLinksRef.current = nextLinks;
+    flushLinks();
+  };
+  async function saveAll() {
+    if (linkTimerRef.current) {
+      clearTimeout(linkTimerRef.current);
+      linkTimerRef.current = null;
+    }
+    const normalizedLinks = normalizeProfileLinks(linksRef.current);
+    const next = { ...draft, profileLinks: normalizedLinks };
+    linksRef.current = normalizedLinks;
+    pendingLinksRef.current = null;
+    setDraft(next);
+    await saveChainRef.current.catch(() => {});
+    const saved = await onSave(next);
+    if (saved === false) {
+      setLinkStatus("error");
+      setLinkError("Could not save settings.");
+      return;
+    }
+    lastSavedLinksRef.current = normalizedLinks;
+    lastRequestedLinksRef.current = normalizedLinks;
+    setLinkStatus("saved");
+    if (!sameProfileLinks(normalizeProfileLinks(linksRef.current), normalizedLinks)) {
+      // Keep edits made while the full save was running.
+      scheduleLinksSave(linksRef.current);
+    }
+  }
   const toggleSource = (id: JobSourceId) =>
     setDraft((d) => {
       const current = d.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS;
@@ -98,7 +256,7 @@ export default function SettingsPanel({ settings, busy, onSave, staticMode = fal
           ? "Browser-only mode: settings and workspace data live in this browser. API keys stay in memory for this session and are never written to a backup."
           : "Configure optional AI assistance, tune the ATS score, and choose public job feeds for title discovery. Settings are stored locally."}
         action={
-          <button className="btn-primary" disabled={busy === "settings"} onClick={() => void onSave(draft)}>
+          <button className="btn-primary" disabled={busy === "settings"} onClick={() => void saveAll()}>
             {busy === "settings" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Save settings
           </button>
@@ -190,7 +348,7 @@ export default function SettingsPanel({ settings, busy, onSave, staticMode = fal
 
       <Card className="mt-6 p-6">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Link2 className="h-4 w-4 text-accent-400" /> Profile shortcuts</h2>
-        <p className="muted mt-1.5 text-xs">Add your profile URLs to show direct links on the Overview tab. They are saved locally and opened in a new tab.</p>
+        <p className="muted mt-1.5 text-xs">Add your profile URLs to show direct links on the Overview tab. These two links save automatically on this computer and open in a new tab.</p>
         <div className="mt-5 max-w-xl">
           <label className="label">Target role for title discovery (optional)</label>
           <input
@@ -215,27 +373,58 @@ export default function SettingsPanel({ settings, busy, onSave, staticMode = fal
         </div>
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div>
-            <label className="label">LinkedIn profile URL</label>
+            <label className="label" htmlFor="profile-link-linkedin">LinkedIn profile URL</label>
             <input
+              id="profile-link-linkedin"
               className="input"
               type="url"
               value={draft.profileLinks?.linkedin ?? ""}
               onChange={(e) => setProfileLink("linkedin", e.target.value)}
+              onBlur={() => commitProfileLink("linkedin")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               placeholder="https://www.linkedin.com/in/your-name/"
             />
           </div>
           <div>
-            <label className="label">Indeed profile URL</label>
+            <label className="label" htmlFor="profile-link-indeed">Indeed profile URL</label>
             <input
+              id="profile-link-indeed"
               className="input"
               type="url"
               value={draft.profileLinks?.indeed ?? ""}
               onChange={(e) => setProfileLink("indeed", e.target.value)}
+              onBlur={() => commitProfileLink("indeed")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               placeholder="https://www.indeed.com/profile/…"
             />
           </div>
         </div>
-        <p className="mt-3 text-[11px] text-slate-500">If no LinkedIn URL is entered here, the app uses one found in an imported LinkedIn profile when available.</p>
+        <div className="mt-3 flex min-h-4 items-center gap-1.5 text-[11px]" aria-live="polite">
+          {linkStatus === "saving" && (
+            <>
+              <Loader2 className="h-3 w-3 animate-spin text-accent-400" />
+              <span className="text-slate-400">Saving profile links…</span>
+            </>
+          )}
+          {linkStatus === "saved" && (
+            <>
+              <CheckCircle2 className="h-3 w-3 text-mint-400" />
+              <span className="text-mint-400">Profile links saved on this computer.</span>
+            </>
+          )}
+          {linkStatus === "error" && (
+            <>
+              <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" />
+              <span className="text-rose-300">Could not save profile links: {linkError}</span>
+            </>
+          )}
+          {linkStatus === "idle" && <span className="text-slate-500">Profile links save automatically as you type.</span>}
+        </div>
+        <p className="mt-1 text-[11px] text-slate-500">A bare address like linkedin.com/in/your-name is saved with https://. If no LinkedIn URL is entered here, the app uses one found in an imported LinkedIn profile when available.</p>
       </Card>
 
       {!staticMode && onUpdate && (

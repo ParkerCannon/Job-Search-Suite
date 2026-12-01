@@ -6,6 +6,7 @@ import type {
   LinkedInExportSnapshot,
   Profile,
   ProfileImportPreview,
+  ProfileLinksSettings,
   ProfileSource,
   TitlesPayload,
 } from "@/lib/types";
@@ -137,6 +138,19 @@ export const serverStore: AppStore = {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(next),
+      }),
+    );
+    return data.settings;
+  },
+
+  async saveProfileLinks(links: Partial<ProfileLinksSettings>): Promise<AppSettings> {
+    // A partial PUT lets the server merge only the link fields, so an older
+    // in-memory snapshot can never overwrite the rest of the saved settings.
+    const data = await readJson<{ settings: AppSettings }>(
+      fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileLinks: links }),
       }),
     );
     return data.settings;
