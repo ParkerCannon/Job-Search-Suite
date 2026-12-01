@@ -4,6 +4,7 @@ import {
   Briefcase,
   FileText,
   GraduationCap,
+  Info,
   Link2,
   Lock,
   Plus,
@@ -11,7 +12,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   normalizeResumeSectionOrder,
   uid,
@@ -42,6 +43,66 @@ type Props = {
 };
 
 type Updater = <K extends keyof Profile>(key: K, value: Profile[K]) => void;
+type GuideSection = ResumeSectionId | "basics";
+
+const SECTION_GUIDES: Record<GuideSection, { title: string; tips: string[] }> = {
+  basics: {
+    title: "Basics",
+    tips: [
+      "Use your real name and a clear target headline that matches the role you want.",
+      "Keep email, phone, and city/state professional, accurate, and consistent across applications.",
+      "Add only relevant links, such as LinkedIn, portfolio, or GitHub, and make sure they work.",
+    ],
+  },
+  summary: {
+    title: "Summary",
+    tips: [
+      "Write 2–4 lines tailored to the target role instead of a generic objective.",
+      "Lead with your role, years of experience, or key strength, then include important skills naturally.",
+      "State the value you bring and the kind of problems you solve.",
+    ],
+  },
+  experience: {
+    title: "Experience",
+    tips: [
+      "List roles in reverse chronological order and keep titles, companies, and dates clear.",
+      "Start bullets with strong action verbs and focus on results, not just responsibilities.",
+      "Quantify impact where possible (%, $, time saved, scale) and prioritize bullets relevant to the job.",
+    ],
+  },
+  education: {
+    title: "Education",
+    tips: [
+      "Include school, degree, field of study, and dates in a clear, consistent format.",
+      "Add coursework, honors, or activities only when they support the target role or early-career experience.",
+      "Keep details concise and avoid repeating information already covered elsewhere.",
+    ],
+  },
+  skills: {
+    title: "Skills",
+    tips: [
+      "Group related skills so recruiters can scan them quickly.",
+      "Prioritize job-description keywords you can honestly support with experience.",
+      "Use standard skill names and avoid cluttering the section with outdated or irrelevant tools.",
+    ],
+  },
+  certifications: {
+    title: "Certifications",
+    tips: [
+      "Include certification name, issuer, and date; add a credential ID when it helps verify the credential.",
+      "List certifications that are relevant, current, or required for the target role.",
+      "If a certification expires or is in progress, make its status clear.",
+    ],
+  },
+  projects: {
+    title: "Projects",
+    tips: [
+      "Describe what you built, your role, and the tools or technologies you used.",
+      "Highlight the outcome, impact, or problem solved, not just the project title.",
+      "Include a link when it adds credibility, such as a live demo, case study, or repository.",
+    ],
+  },
+};
 
 export default function ResumeEditor({ profile, onChange, onReset, profiles, busy }: Props) {
   const update: Updater = (key, value) => onChange({ ...profile, [key]: value });
@@ -52,6 +113,26 @@ export default function ResumeEditor({ profile, onChange, onReset, profiles, bus
   const linkReorder = useDragReorder((from, to) =>
     update("links", moveItem(profile.links, from, to)),
   );
+  const [openGuide, setOpenGuide] = useState<GuideSection | null>(null);
+  const guideRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openGuide) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenGuide(null);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (guideRef.current && !guideRef.current.contains(event.target as Node)) {
+        setOpenGuide(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [openGuide]);
 
   return (
     <div className="space-y-5">
@@ -59,6 +140,12 @@ export default function ResumeEditor({ profile, onChange, onReset, profiles, bus
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-white">Basics</h2>
+            <SectionGuide
+              section="basics"
+              openGuide={openGuide}
+              onToggle={(section) => setOpenGuide((current) => (current === section ? null : section))}
+              containerRef={guideRef}
+            />
             <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-500">
               Pinned at top
             </span>
@@ -128,6 +215,9 @@ export default function ResumeEditor({ profile, onChange, onReset, profiles, bus
             profile={profile}
             update={update}
             controller={sectionReorder}
+            openGuide={openGuide}
+            onToggleGuide={(section) => setOpenGuide((current) => (current === section ? null : section))}
+            guideRef={guideRef}
           />
         </SortableZone>
       ))}
@@ -142,6 +232,9 @@ function SectionCard({
   profile,
   update,
   controller,
+  openGuide,
+  onToggleGuide,
+  guideRef,
 }: {
   id: ResumeSectionId;
   index: number;
@@ -149,7 +242,11 @@ function SectionCard({
   profile: Profile;
   update: Updater;
   controller: DragReorderController;
+  openGuide: GuideSection | null;
+  onToggleGuide: (section: GuideSection) => void;
+  guideRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  const guideProps = { openGuide, onToggleGuide, guideRef };
   switch (id) {
     case "summary":
       return (
@@ -160,6 +257,8 @@ function SectionCard({
             controller={controller}
             index={index}
             count={count}
+            guide="summary"
+            {...guideProps}
           />
           <TextArea
             label="Professional summary"
@@ -178,6 +277,7 @@ function SectionCard({
           controller={controller}
           index={index}
           count={count}
+          {...guideProps}
         />
       );
     case "education":
@@ -188,6 +288,7 @@ function SectionCard({
           controller={controller}
           index={index}
           count={count}
+          {...guideProps}
         />
       );
     case "skills":
@@ -198,6 +299,7 @@ function SectionCard({
           controller={controller}
           index={index}
           count={count}
+          {...guideProps}
         />
       );
     case "certifications":
@@ -208,6 +310,7 @@ function SectionCard({
           controller={controller}
           index={index}
           count={count}
+          {...guideProps}
         />
       );
     case "projects":
@@ -218,6 +321,7 @@ function SectionCard({
           controller={controller}
           index={index}
           count={count}
+          {...guideProps}
         />
       );
     default:
@@ -232,6 +336,10 @@ function SectionHeading({
   controller,
   index,
   count,
+  guide,
+  openGuide,
+  onToggleGuide,
+  guideRef,
 }: {
   title: string;
   icon: ReactNode;
@@ -239,6 +347,10 @@ function SectionHeading({
   controller: DragReorderController;
   index: number;
   count: number;
+  guide: GuideSection;
+  openGuide: GuideSection | null;
+  onToggleGuide: (section: GuideSection) => void;
+  guideRef: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
@@ -248,6 +360,7 @@ function SectionHeading({
           <span className="text-accent-400">{icon}</span>
           {title}
         </h2>
+        <SectionGuide section={guide} openGuide={openGuide} onToggle={onToggleGuide} containerRef={guideRef} />
       </div>
       {action}
     </div>
@@ -260,6 +373,9 @@ function ExperienceSection({
   controller,
   index,
   count,
+  openGuide,
+  onToggleGuide,
+  guideRef,
 }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("experience", moveItem(profile.experience, from, to)));
   return (
@@ -278,6 +394,10 @@ function ExperienceSection({
         controller={controller}
         index={index}
         count={count}
+        guide="experience"
+        openGuide={openGuide}
+        onToggleGuide={onToggleGuide}
+        guideRef={guideRef}
       />
       {profile.experience.length === 0 && <p className="muted text-xs">No roles yet.</p>}
       <div className="space-y-4">
@@ -331,6 +451,9 @@ function EducationSection({
   controller,
   index,
   count,
+  openGuide,
+  onToggleGuide,
+  guideRef,
 }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("education", moveItem(profile.education, from, to)));
   return (
@@ -349,6 +472,10 @@ function EducationSection({
         controller={controller}
         index={index}
         count={count}
+        guide="education"
+        openGuide={openGuide}
+        onToggleGuide={onToggleGuide}
+        guideRef={guideRef}
       />
       {profile.education.length === 0 && <p className="muted text-xs">No education entries yet.</p>}
       <div className="space-y-4">
@@ -383,7 +510,7 @@ function EducationSection({
   );
 }
 
-function SkillsSection({ profile, update, controller, index, count }: SectionComponentProps) {
+function SkillsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const groupReorder = useDragReorder((from, to) => {
     const [core, ...custom] = profile.skills;
     update("skills", [core, ...moveItem(custom, from, to)]);
@@ -424,6 +551,10 @@ function SkillsSection({ profile, update, controller, index, count }: SectionCom
         controller={controller}
         index={index}
         count={count}
+        guide="skills"
+        openGuide={openGuide}
+        onToggleGuide={onToggleGuide}
+        guideRef={guideRef}
       />
       <p className="muted mb-4 text-xs">
         Core is required and always first. Add custom groups for systems, software, or other skill categories, then drag skills between groups with the handles.
@@ -574,7 +705,7 @@ function SkillGroupCard({
   );
 }
 
-function CertificationsSection({ profile, update, controller, index, count }: SectionComponentProps) {
+function CertificationsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("certifications", moveItem(profile.certifications, from, to)));
   return (
     <Card className="p-6">
@@ -592,6 +723,10 @@ function CertificationsSection({ profile, update, controller, index, count }: Se
         controller={controller}
         index={index}
         count={count}
+        guide="certifications"
+        openGuide={openGuide}
+        onToggleGuide={onToggleGuide}
+        guideRef={guideRef}
       />
       {profile.certifications.length === 0 && <p className="muted text-xs">No certifications yet.</p>}
       <div className="space-y-4">
@@ -626,7 +761,7 @@ function CertificationsSection({ profile, update, controller, index, count }: Se
   );
 }
 
-function ProjectsSection({ profile, update, controller, index, count }: SectionComponentProps) {
+function ProjectsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("projects", moveItem(profile.projects, from, to)));
   return (
     <Card className="p-6">
@@ -644,6 +779,10 @@ function ProjectsSection({ profile, update, controller, index, count }: SectionC
         controller={controller}
         index={index}
         count={count}
+        guide="projects"
+        openGuide={openGuide}
+        onToggleGuide={onToggleGuide}
+        guideRef={guideRef}
       />
       {profile.projects.length === 0 && <p className="muted text-xs">No projects yet.</p>}
       <div className="space-y-4">
@@ -681,7 +820,62 @@ type SectionComponentProps = {
   controller: DragReorderController;
   index: number;
   count: number;
+  openGuide: GuideSection | null;
+  onToggleGuide: (section: GuideSection) => void;
+  guideRef: React.RefObject<HTMLDivElement | null>;
 };
+
+function SectionGuide({
+  section,
+  openGuide,
+  onToggle,
+  containerRef,
+}: {
+  section: GuideSection;
+  openGuide: GuideSection | null;
+  onToggle: (section: GuideSection) => void;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const open = openGuide === section;
+  const guide = SECTION_GUIDES[section];
+  const popoverId = `section-guide-${section}`;
+
+  return (
+    <div className="relative shrink-0" ref={open ? containerRef : undefined}>
+      <button
+        type="button"
+        className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-slate-400 transition hover:border-accent-400/40 hover:text-accent-300"
+        aria-label={`Guidelines for ${guide.title}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        title={`${guide.title} guidelines`}
+        onClick={() => onToggle(section)}
+      >
+        <Info className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div
+          id={popoverId}
+          role="dialog"
+          aria-label={`${guide.title} guidelines`}
+          className="card absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] p-4 shadow-2xl sm:left-full sm:top-1/2 sm:mt-0 sm:ml-2 sm:-translate-y-1/2"
+        >
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-400">Resume guidelines</p>
+          <h3 className="mt-1 text-sm font-semibold text-white">{guide.title}</h3>
+          <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-300">
+            {guide.tips.map((tip) => (
+              <li key={tip} className="flex gap-2">
+                <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-accent-400/80" />
+                <span>{tip}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ItemToolbar({
   controller,
