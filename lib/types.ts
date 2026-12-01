@@ -358,8 +358,15 @@ export const JOB_SOURCE_IDS: JobSourceId[] = [
 
 export type PdfPageMode = "single" | "multiple";
 
+/** Legacy presets kept for compatibility; the export dialog uses the finer range below. */
 export const PDF_FONT_SIZES = [9, 9.5, 10, 11, 12] as const;
-export type PdfFontSize = (typeof PDF_FONT_SIZES)[number];
+export const PDF_FONT_SIZE_RANGE = {
+  min: 9,
+  max: 12,
+  step: 0.25,
+  default: 11,
+} as const;
+export type PdfFontSize = number;
 
 export const PDF_MARGIN_INCHES = {
   min: 0.5,

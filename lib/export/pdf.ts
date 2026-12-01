@@ -1,17 +1,38 @@
-import { flattenSkillGroups, PDF_FONT_SIZES, PDF_MARGIN_INCHES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
+import { flattenSkillGroups, PDF_FONT_SIZE_RANGE, PDF_MARGIN_INCHES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
 
 const PAGE_WIDTH = 612; // US Letter, points
 const PAGE_HEIGHT = 792;
 const POINTS_PER_INCH = 72;
-const BASE_BODY_SIZE = 11;
-const MIN_BODY_SIZE = 9.5;
+const BASE_BODY_SIZE = PDF_FONT_SIZE_RANGE.default;
+const MIN_BODY_SIZE = PDF_FONT_SIZE_RANGE.min;
 const BULLET_TEXT_INDENT = 14;
 const BULLET_GLYPH_INDENT = 3;
 
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function descendingSteps(min: number, max: number, step: number, decimals: number): number[] {
+  const count = Math.round((max - min) / step);
+  return Array.from({ length: count + 1 }, (_, index) => roundTo(max - index * step, decimals));
+}
+
+const FONT_STEPS_DESC = descendingSteps(
+  PDF_FONT_SIZE_RANGE.min,
+  PDF_FONT_SIZE_RANGE.max,
+  PDF_FONT_SIZE_RANGE.step,
+  2,
+);
+const MARGIN_STEPS_DESC = descendingSteps(
+  PDF_MARGIN_INCHES.min,
+  PDF_MARGIN_INCHES.max,
+  PDF_MARGIN_INCHES.step,
+  2,
+);
+
 function clampFontSize(value: number): number {
-  const min = PDF_FONT_SIZES[0];
-  const max = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1];
-  return Math.min(max, Math.max(min, value));
+  return Math.min(PDF_FONT_SIZE_RANGE.max, Math.max(PDF_FONT_SIZE_RANGE.min, value));
 }
 
 function clampMarginPoints(value: number): number {
@@ -359,28 +380,85 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   return doc;
 }
 
-export async function exportProfilePdf(
-  profile: Profile,
-  options: { pageMode?: PdfPageMode; fontSize?: PdfFontSize | number; marginInches?: number } = {},
-): Promise<void> {
-  const { jsPDF } = await import("jspdf");
-  const explicitSize = typeof options.fontSize === "number";
-  const chosenSize = clampFontSize(options.fontSize ?? BASE_BODY_SIZE);
-  const marginPoints = clampMarginPoints(options.marginInches ?? PDF_MARGIN_INCHES.default);
-  const margins: Margins = { x: marginPoints, y: marginPoints };
+type BuildResumeOptions = {
+  pageMode?: PdfPageMode;
+  fontSize: number;
+  marginInches: number;
+};
 
+function buildResumeDocument(
+  jsPDF: JsPdfConstructor,
+  profile: Profile,
+  options: BuildResumeOptions,
+): JsPdf {
+  const chosenSize = clampFontSize(options.fontSize);
+  const marginPoints = clampMarginPoints(options.marginInches);
+  const margins: Margins = { x: marginPoints, y: marginPoints };
   const build = (candidate: Profile, bodySize: number) =>
     renderCandidate(jsPDF, candidate, { margins, bodySize });
 
   let doc = build(profile, chosenSize);
-
   if ((options.pageMode ?? "single") === "single" && doc.getNumberOfPages() > 1) {
     doc = build(trimLowValueBullets(profile), chosenSize);
+  }
+  return doc;
+}
 
-    // Preserve an explicitly chosen size and margin. Only the default auto-fits by shrinking.
-    if (doc.getNumberOfPages() > 1 && !explicitSize) {
-      doc = build(trimLowValueBullets(profile), MIN_BODY_SIZE);
+export type OnePageFit = { fontSize: number; marginInches: number };
+
+/**
+ * Finds the largest ATS-safe body size that fits one page, then the largest
+ * margin that still fits at that size. Uses the same renderer as export.
+ */
+export async function findBestOnePageFit(profile: Profile): Promise<OnePageFit | null> {
+  const { jsPDF } = await import("jspdf");
+
+  for (const fontSize of FONT_STEPS_DESC) {
+    let low = 0;
+    let high = MARGIN_STEPS_DESC.length - 1;
+    let bestMargin: number | null = null;
+
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const marginInches = MARGIN_STEPS_DESC[mid];
+      const doc = buildResumeDocument(jsPDF, profile, {
+        pageMode: "single",
+        fontSize,
+        marginInches,
+      });
+      if (doc.getNumberOfPages() === 1) {
+        bestMargin = marginInches;
+        high = mid - 1;
+      } else {
+        low = mid + 1;
+      }
     }
+
+    if (bestMargin !== null) return { fontSize, marginInches: bestMargin };
+  }
+
+  return null;
+}
+
+export async function exportProfilePdf(
+  profile: Profile,
+  options: { pageMode?: PdfPageMode; fontSize?: PdfFontSize; marginInches?: number } = {},
+): Promise<void> {
+  const { jsPDF } = await import("jspdf");
+  const explicitSize = typeof options.fontSize === "number";
+  const fontSize = options.fontSize ?? BASE_BODY_SIZE;
+  const marginInches = options.marginInches ?? PDF_MARGIN_INCHES.default;
+  const pageMode = options.pageMode ?? "single";
+
+  let doc = buildResumeDocument(jsPDF, profile, { pageMode, fontSize, marginInches });
+
+  // Preserve an explicitly chosen size and margin. Only the default auto-fits by shrinking.
+  if (pageMode === "single" && doc.getNumberOfPages() > 1 && !explicitSize) {
+    doc = buildResumeDocument(jsPDF, trimLowValueBullets(profile), {
+      pageMode: "single",
+      fontSize: MIN_BODY_SIZE,
+      marginInches,
+    });
   }
 
   doc.save(safeFilename(profile.name));

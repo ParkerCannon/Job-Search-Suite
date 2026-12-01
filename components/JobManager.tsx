@@ -20,8 +20,8 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { PDF_FONT_SIZES, PDF_MARGIN_INCHES, type JobDescription, type KeywordAnalysis, type PdfFontSize, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type StoredProfile } from "@/lib/types";
-import { exportProfilePdf } from "@/lib/export/pdf";
+import { PDF_FONT_SIZE_RANGE, PDF_MARGIN_INCHES, type JobDescription, type KeywordAnalysis, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type StoredProfile } from "@/lib/types";
+import { exportProfilePdf, findBestOnePageFit } from "@/lib/export/pdf";
 import ProfileDocument from "./ProfileDocument";
 import ResumeEditor from "./ResumeEditor";
 import { Card, EmptyState, SectionHeader } from "./ui";
@@ -49,6 +49,10 @@ const SOURCE_LABELS: Record<ProfileSource, string> = {
   linkedin: "Legacy LinkedIn",
 };
 
+function formatPdfFontSize(value: number): string {
+  return String(Number(value.toFixed(2)));
+}
+
 export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onClearJobs, onSaveProfile, onAnalyzeKeywords, onAnalyze, onNavigateTitles, pdfPageMode, onPdfPageModeChange }: Props) {
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -63,11 +67,15 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [draft, setDraft] = useProfileDraft(profiles.active);
   const [pdfExportOpen, setPdfExportOpen] = useState(false);
-  const [pdfFontSize, setPdfFontSize] = useState<PdfFontSize>(11);
+  const [pdfFontSize, setPdfFontSize] = useState<number>(PDF_FONT_SIZE_RANGE.default);
   const [pdfMarginInches, setPdfMarginInches] = useState<number>(PDF_MARGIN_INCHES.default);
+  const [pdfFitStatus, setPdfFitStatus] = useState<"idle" | "calculating" | "ready" | "none">("idle");
+  const [pdfCustomized, setPdfCustomized] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const requestId = useRef(0);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const fitRequestRef = useRef(0);
+  const preSingleFitRef = useRef<{ fontSize: number; marginInches: number; customized: boolean } | null>(null);
 
   const availableSources = useMemo(
     () => (["active", "imported"] as ProfileSource[]).filter((s) => Boolean(profiles[s])),
@@ -123,6 +131,81 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
   const profile = profiles[resumeSource];
   const wordCount = rawText.trim().split(/\s+/).filter(Boolean).length;
 
+  const applySinglePageFit = useCallback(async () => {
+    const request = ++fitRequestRef.current;
+    setPdfFitStatus("calculating");
+    try {
+      const fit = await findBestOnePageFit(draft);
+      if (request !== fitRequestRef.current) return;
+      if (fit) {
+        setPdfFontSize(fit.fontSize);
+        setPdfMarginInches(fit.marginInches);
+        setPdfCustomized(false);
+        setPdfFitStatus("ready");
+      } else {
+        setPdfFitStatus("none");
+      }
+    } catch {
+      if (request === fitRequestRef.current) setPdfFitStatus("none");
+    }
+  }, [draft]);
+
+  const changePdfPageMode = useCallback((mode: PdfPageMode) => {
+    if (mode === pdfPageMode) return;
+    if (mode === "single") {
+      preSingleFitRef.current = {
+        fontSize: pdfFontSize,
+        marginInches: pdfMarginInches,
+        customized: pdfCustomized,
+      };
+      onPdfPageModeChange(mode);
+      void applySinglePageFit();
+      return;
+    }
+    onPdfPageModeChange(mode);
+    fitRequestRef.current += 1;
+    const previous = preSingleFitRef.current;
+    if (previous) {
+      setPdfFontSize(previous.fontSize);
+      setPdfMarginInches(previous.marginInches);
+      setPdfCustomized(previous.customized);
+      preSingleFitRef.current = null;
+    }
+    setPdfFitStatus("idle");
+  }, [applySinglePageFit, onPdfPageModeChange, pdfCustomized, pdfFontSize, pdfMarginInches, pdfPageMode]);
+
+  useEffect(() => {
+    if (pdfExportOpen && pdfPageMode === "single" && pdfFitStatus === "idle") {
+      void applySinglePageFit();
+    }
+  }, [applySinglePageFit, pdfExportOpen, pdfFitStatus, pdfPageMode]);
+
+  const fitProfileKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = JSON.stringify(draft);
+    if (fitProfileKeyRef.current === null) {
+      fitProfileKeyRef.current = key;
+      return;
+    }
+    if (fitProfileKeyRef.current !== key) {
+      fitProfileKeyRef.current = key;
+      fitRequestRef.current += 1;
+      setPdfFitStatus("idle");
+    }
+  }, [draft]);
+
+  function updatePdfFontSize(value: number) {
+    fitRequestRef.current += 1;
+    setPdfFontSize(value);
+    setPdfCustomized(true);
+  }
+
+  function updatePdfMarginInches(value: number) {
+    fitRequestRef.current += 1;
+    setPdfMarginInches(value);
+    setPdfCustomized(true);
+  }
+
   async function submit() {
     const job = await onAdd(title, company, rawText);
     if (job) {
@@ -154,7 +237,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
     if (resumeSource === "active") void analyze(rawText, "active");
   }
 
-  async function exportResume(fontSize: PdfFontSize, marginInches: number) {
+  async function exportResume(fontSize: number, marginInches: number) {
     setExportingPdf(true);
     try {
       await onSaveProfile(draft);
@@ -323,7 +406,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
               <button
                 type="button"
                 title="Fit to one page. Long roles may have lower-value bullets removed."
-                onClick={() => onPdfPageModeChange("single")}
+                onClick={() => changePdfPageMode("single")}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   pdfPageMode === "single" ? "bg-accent-500/15 text-accent-400" : "text-slate-400 hover:text-white"
                 }`}
@@ -333,7 +416,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
               <button
                 type="button"
                 title="Keep every bullet and let the PDF continue onto more pages."
-                onClick={() => onPdfPageModeChange("multiple")}
+                onClick={() => changePdfPageMode("multiple")}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   pdfPageMode === "multiple" ? "bg-accent-500/15 text-accent-400" : "text-slate-400 hover:text-white"
                 }`}
@@ -374,27 +457,32 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
                   <div className="mt-4">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Body font size</span>
-                      <span className="text-[11px] text-slate-500">Default 11 pt</span>
+                      <span className="text-xs font-medium text-accent-300">{formatPdfFontSize(pdfFontSize)} pt</span>
                     </div>
-                    <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Body font size">
-                      {PDF_FONT_SIZES.map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          role="radio"
-                          aria-checked={pdfFontSize === size}
-                          onClick={() => setPdfFontSize(size)}
-                          className={`rounded-lg border px-1 py-2 text-xs font-medium transition ${
-                            pdfFontSize === size
-                              ? "border-accent-400/60 bg-accent-500/15 text-accent-300"
-                              : "border-white/10 bg-white/[0.02] text-slate-300 hover:border-white/20 hover:text-white"
-                          }`}
-                        >
-                          {size}
-                        </button>
-                      ))}
+                    <input
+                      id="pdf-font-size"
+                      type="range"
+                      min={PDF_FONT_SIZE_RANGE.min}
+                      max={PDF_FONT_SIZE_RANGE.max}
+                      step={PDF_FONT_SIZE_RANGE.step}
+                      value={pdfFontSize}
+                      aria-label="Body font size in points"
+                      aria-valuetext={`${formatPdfFontSize(pdfFontSize)} points`}
+                      onChange={(event) => updatePdfFontSize(Number(event.target.value))}
+                      className="w-full accent-accent-500"
+                    />
+                    <div className="mt-1 flex justify-between text-[10px] text-slate-500">
+                      <span>{PDF_FONT_SIZE_RANGE.min} pt</span>
+                      <button
+                        type="button"
+                        className="font-medium text-accent-400 hover:text-accent-300"
+                        onClick={() => updatePdfFontSize(PDF_FONT_SIZE_RANGE.default)}
+                      >
+                        Reset to {formatPdfFontSize(PDF_FONT_SIZE_RANGE.default)} pt
+                      </button>
+                      <span>{PDF_FONT_SIZE_RANGE.max} pt</span>
                     </div>
-                    <p className="mt-2 text-[11px] text-slate-500">pt · names and headings scale with this size</p>
+                    <p className="mt-2 text-[11px] text-slate-500">Names and headings scale with this size.</p>
                   </div>
 
                   <div className="mt-4">
@@ -411,7 +499,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
                       value={pdfMarginInches}
                       aria-label="Page margins in inches"
                       aria-valuetext={`${pdfMarginInches.toFixed(2)} inches`}
-                      onChange={(event) => setPdfMarginInches(Number(event.target.value))}
+                      onChange={(event) => updatePdfMarginInches(Number(event.target.value))}
                       className="w-full accent-accent-500"
                     />
                     <div className="mt-1 flex justify-between text-[10px] text-slate-500">
@@ -420,7 +508,33 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
                     </div>
                   </div>
 
-                  <p className="mt-3 text-[11px] text-slate-500">Your size and margin are kept in both page modes.</p>
+                  {pdfPageMode === "single" && (
+                    <div className="mt-3 flex items-start justify-between gap-3">
+                      <div className="text-[11px] leading-4 text-slate-500">
+                        {pdfFitStatus === "calculating" && "Finding the best one-page fit..."}
+                        {pdfFitStatus === "ready" && !pdfCustomized && `Best fit for 1 page: ${formatPdfFontSize(pdfFontSize)} pt · ${pdfMarginInches.toFixed(2)} in`}
+                        {pdfFitStatus === "ready" && pdfCustomized && "Custom one-page settings. Restore the recommended fit below."}
+                        {pdfFitStatus === "none" && "No one-page fit found. Shorten the resume or use Multi-page."}
+                        {pdfFitStatus === "idle" && "One-page defaults are set automatically."}
+                      </div>
+                      {(pdfCustomized || pdfFitStatus === "none") && (
+                        <button
+                          type="button"
+                          className="shrink-0 text-[11px] font-medium text-accent-400 hover:text-accent-300"
+                          disabled={pdfFitStatus === "calculating"}
+                          onClick={() => void applySinglePageFit()}
+                        >
+                          {pdfFitStatus === "calculating" ? "Finding..." : "Use best fit"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="mt-3 text-[11px] text-slate-500">
+                    {pdfPageMode === "single"
+                      ? "Best-fit defaults apply when you switch to 1 page; custom choices stay until you switch modes."
+                      : "Your size and margin are kept when you switch page modes."}
+                  </p>
 
                   <div className="mt-4 flex justify-end gap-2">
                     <button type="button" className="btn-ghost text-xs" onClick={() => setPdfExportOpen(false)}>Cancel</button>
