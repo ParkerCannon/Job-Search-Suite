@@ -4,6 +4,7 @@ import { analyzeLinkedInSignals, emptyInsights } from "./linkedinSignals";
 import {
   emptyProfile,
   makeCoreSkillGroup,
+  makeSkillItem,
   normalizeProfile,
   uid,
   type Experience,
@@ -212,7 +213,8 @@ export function profileFromLinkedInBundle(snapshot: LinkedInExportSnapshot): Pro
   const skillGroup = makeCoreSkillGroup();
   skillGroup.items = (skills?.rows ?? [])
     .map((row) => cell(row, "Name", "Skill Name"))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((text) => makeSkillItem(text));
   if (skillGroup.items.length) profile.skills = [skillGroup];
 
   return normalizeProfile(profile);
@@ -309,14 +311,14 @@ export function mergeProfileSources(resume: Profile, linkedin: Profile): { profi
     }),
   );
 
-  const skills = resume.skills.map((group) => ({ ...group, items: [...group.items] }));
+  const skills = resume.skills.map((group) => ({ ...group, items: group.items.map((item) => ({ ...item })) }));
   const linkedinSkills = linkedin.skills.flatMap((group) => group.items);
-  const knownSkills = new Set(skills.flatMap((group) => group.items.map((item) => item.toLowerCase())));
-  const additions = linkedinSkills.filter((skill) => !knownSkills.has(skill.toLowerCase()));
+  const knownSkills = new Set(skills.flatMap((group) => group.items.map((item) => item.text.toLowerCase())));
+  const additions = linkedinSkills.filter((skill) => !knownSkills.has(skill.text.toLowerCase())).map((skill) => ({ ...skill, id: skill.id || uid() }));
   if (additions.length) {
     const core = skills.find((group) => group.id === "core");
     if (core) core.items.push(...additions);
-    else skills.unshift({ ...makeCoreSkillGroup(), items: additions });
+    else skills.unshift({ ...makeCoreSkillGroup(), items: additions.map((item) => makeSkillItem(item.text)) });
   }
 
   const links = [...resume.links];

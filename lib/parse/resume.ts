@@ -1,6 +1,9 @@
 import {
+  bulletItemsToDescription,
   emptyProfile,
+  makeBulletItem,
   makeCoreSkillGroup,
+  makeSkillItem,
   uid,
   type Education,
   type Experience,
@@ -252,7 +255,7 @@ function splitTitleCompany(line: string): { title: string; company: string } {
   return { title: line, company: "" };
 }
 
-function joinDescription(lines: string[]): string {
+function joinDescription(lines: string[]): string[] {
   const bullets: string[] = [];
   let previousWasBullet = false;
   for (const raw of lines) {
@@ -269,7 +272,7 @@ function joinDescription(lines: string[]): string {
       previousWasBullet = false;
     }
   }
-  return bullets.join("\n");
+  return bullets;
 }
 
 function parseExperienceBlocks(lines: string[]): Experience[] {
@@ -343,7 +346,8 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
       }
     }
 
-    const descriptionText = joinDescription(descriptionLines);
+    const descriptionBullets = joinDescription(descriptionLines);
+    const descriptionText = descriptionBullets.join("\n");
     const bulletRange = descriptionText.match(DATE_RANGE)?.[0] ?? "";
 
     let startDate = "";
@@ -363,14 +367,19 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
       }
     }
 
-    let description = descriptionText;
+    let cleanedBullets = descriptionBullets;
     if (bulletRange && !headerRange) {
-      description = description
-        .replace(bulletRange, "")
-        .replace(/^\s*\(\s*\)\s*/gm, "")
-        .replace(/[ \t]{2,}/g, " ")
-        .trim();
+      cleanedBullets = descriptionBullets
+        .map((bullet) =>
+          bullet
+            .replace(bulletRange, "")
+            .replace(/^\s*\(\s*\)\s*/g, "")
+            .replace(/[ \t]{2,}/g, " ")
+            .trim(),
+        )
+        .filter(Boolean);
     }
+    const bullets = cleanedBullets.map((text) => makeBulletItem(text));
 
     return {
       id: uid(),
@@ -380,7 +389,8 @@ function parseExperienceBlocks(lines: string[]): Experience[] {
       startDate,
       endDate,
       current: /present|current|now/i.test(`${startDate} ${endDate}`),
-      description,
+      description: bulletItemsToDescription(bullets),
+      bullets,
     };
   });
 }
@@ -451,9 +461,12 @@ function parseEducationBlocks(lines: string[]): Education[] {
     if (!school) school = schoolLine ?? anchorPieces.find((part) => part && !DATE_TOKEN.test(part)) ?? "";
     const location =
       contentLines.find((line) => line !== degreeLine && line !== schoolLine && /,\s*[A-Z]{2}\b/.test(line)) ?? "";
-    const details = contentLines
+    const detailLines = contentLines
       .filter((line) => line !== degreeLine && line !== schoolLine && line !== location)
-      .join("\n");
+      .flatMap((line) => line.split(/\n+/))
+      .map((line) => line.replace(/^[-•*]\s+/, "").trim())
+      .filter(Boolean);
+    const bullets = detailLines.map((text) => makeBulletItem(text));
 
     return {
       id: uid(),
@@ -462,7 +475,8 @@ function parseEducationBlocks(lines: string[]): Education[] {
       field: field.slice(0, 160),
       startDate,
       endDate,
-      details,
+      details: bulletItemsToDescription(bullets),
+      bullets,
     };
   });
 }
@@ -517,7 +531,9 @@ function parseSkillGroups(lines: string[]): SkillGroup[] {
         .split(/[,;|•·\n]+/)
         .map((item) => item.replace(/^[-\s]+/, "").trim())
         .filter((item) => item.length >= 2 && item.length <= 45 && !/^(?:and|with|including|etc\.?)$/i.test(item)),
-    )].slice(0, 80),
+    )]
+      .slice(0, 80)
+      .map((text) => makeSkillItem(text)),
   }));
 }
 
@@ -639,11 +655,18 @@ export function parseResumeText(raw: string): Profile {
   profile.certifications = parseCertifications(sections.certifications ?? []);
   profile.projects = parseSimpleBlocks(sections.projects ?? []).map((b) => {
     const colon = b.name.indexOf(":");
+    const description = colon > 0 ? [b.name.slice(colon + 1).trim(), b.description].filter(Boolean).join("\n") : b.description;
+    const bullets = description
+      .split(/\n+/)
+      .map((line) => line.replace(/^[-•*]\s+/, "").trim())
+      .filter(Boolean)
+      .map((text) => makeBulletItem(text));
     return {
       id: uid(),
       name: colon > 0 ? b.name.slice(0, colon) : b.name,
-      description: colon > 0 ? [b.name.slice(colon + 1).trim(), b.description].filter(Boolean).join("\n") : b.description,
-      link: b.description.match(/https?:\/\/\S+/)?.[0] ?? "",
+      description: bulletItemsToDescription(bullets, description),
+      link: description.match(/https?:\/\/\S+/)?.[0] ?? "",
+      bullets,
     };
   });
 

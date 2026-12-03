@@ -1,4 +1,4 @@
-import { emptyProfile, makeCoreSkillGroup, uid, type Profile } from "../types";
+import { bulletItemsToDescription, emptyProfile, makeBulletItem, makeCoreSkillGroup, makeSkillItem, uid, type Profile } from "../types";
 import { parseResumeText } from "./resume";
 
 type AnyObject = Record<string, unknown>;
@@ -155,7 +155,7 @@ export function parseLinkedInText(raw: string): Profile {
   const skillValues = asArray(findValuesByKey(data, "skills")[0] ?? []);
   profile.skills = [{
     ...makeCoreSkillGroup(),
-    items: uniqueStrings(skillValues.filter(isObject).map((s) => s.name ?? s.skillName ?? s)).slice(0, 80),
+    items: uniqueStrings(skillValues.filter(isObject).map((s) => s.name ?? s.skillName ?? s)).slice(0, 80).map((text) => makeSkillItem(text)),
   }];
 
   const certs = asArray(findValuesByKey(data, "certifications")[0] ?? []);

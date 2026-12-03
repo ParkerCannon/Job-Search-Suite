@@ -2,6 +2,8 @@
 
 import {
   Briefcase,
+  Eye,
+  EyeOff,
   FileText,
   GraduationCap,
   Info,
@@ -14,11 +16,17 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  bulletItemsToDescription,
+  makeBulletItem,
+  makeSkillItem,
   normalizeResumeSectionOrder,
   uid,
+  type BulletItem,
   type Profile,
+  type ProfilePdfHidden,
   type ProfileSource,
   type ResumeSectionId,
+  type SkillItem,
   type StoredProfile,
 } from "@/lib/types";
 import {
@@ -104,6 +112,29 @@ const SECTION_GUIDES: Record<GuideSection, { title: string; tips: string[] }> = 
   },
 };
 
+function isSectionHidden(profile: Profile, id: ResumeSectionId): boolean {
+  return profile.pdfHidden?.sections?.[id] === true;
+}
+
+function setSectionHidden(profile: Profile, id: ResumeSectionId, hidden: boolean, update: Updater) {
+  const pdfHidden: ProfilePdfHidden = { ...(profile.pdfHidden ?? {}) };
+  const sections = { ...(pdfHidden.sections ?? {}) };
+  if (hidden) sections[id] = true;
+  else delete sections[id];
+  pdfHidden.sections = Object.keys(sections).length ? sections : undefined;
+  const next = { ...pdfHidden };
+  if (!next.sections) delete next.sections;
+  update("pdfHidden", Object.keys(next).length ? next : undefined);
+}
+
+function setPdfFieldHidden(profile: Profile, field: keyof Omit<ProfilePdfHidden, "sections">, hidden: boolean, update: Updater) {
+  const pdfHidden: ProfilePdfHidden = { ...(profile.pdfHidden ?? {}) };
+  if (hidden) pdfHidden[field] = true;
+  else delete pdfHidden[field];
+  if (pdfHidden.sections && !Object.keys(pdfHidden.sections).length) delete pdfHidden.sections;
+  update("pdfHidden", Object.keys(pdfHidden).length ? pdfHidden : undefined);
+}
+
 export default function ResumeEditor({ profile, onChange, onReset, profiles, busy }: Props) {
   const update: Updater = (key, value) => onChange({ ...profile, [key]: value });
   const sectionOrder = normalizeResumeSectionOrder(profile.sectionOrder);
@@ -161,11 +192,48 @@ export default function ResumeEditor({ profile, onChange, onReset, profiles, bus
           )}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" value={profile.name} onChange={(v) => update("name", v)} />
-          <Field label="Headline" value={profile.headline} onChange={(v) => update("headline", v)} placeholder="Your headline" />
-          <Field label="Email" value={profile.email} onChange={(v) => update("email", v)} />
-          <Field label="Phone" value={profile.phone} onChange={(v) => update("phone", v)} />
-          <Field label="Location" value={profile.location} onChange={(v) => update("location", v)} />
+          <Field label="Name" value={profile.name} onChange={(v) => update("name", v)} hint="Always visible in PDF" />
+          <Field
+            label="Headline"
+            value={profile.headline}
+            onChange={(v) => update("headline", v)}
+            placeholder="Your headline"
+            visibility={{
+              hidden: profile.pdfHidden?.headline === true,
+              onToggle: () => setPdfFieldHidden(profile, "headline", profile.pdfHidden?.headline !== true, update),
+              label: "headline",
+            }}
+          />
+          <Field
+            label="Email"
+            value={profile.email}
+            onChange={(v) => update("email", v)}
+            visibility={{
+              hidden: profile.pdfHidden?.email === true,
+              onToggle: () => setPdfFieldHidden(profile, "email", profile.pdfHidden?.email !== true, update),
+              label: "email",
+            }}
+          />
+          <Field
+            label="Phone"
+            value={profile.phone}
+            onChange={(v) => update("phone", v)}
+            visibility={{
+              hidden: profile.pdfHidden?.phone === true,
+              onToggle: () => setPdfFieldHidden(profile, "phone", profile.pdfHidden?.phone !== true, update),
+              label: "phone",
+            }}
+          />
+          <Field
+            label="Location"
+            value={profile.location}
+            onChange={(v) => update("location", v)}
+            visibility={{
+              hidden: profile.pdfHidden?.location === true,
+              onToggle: () => setPdfFieldHidden(profile, "location", profile.pdfHidden?.location !== true, update),
+              label: "location",
+            }}
+          />
         </div>
 
         <div className="mt-5 border-t border-white/[0.07] pt-5">
@@ -186,14 +254,19 @@ export default function ResumeEditor({ profile, onChange, onReset, profiles, bus
             {profile.links.map((link, i) => (
               <SortableZone key={`link-${i}`} controller={linkReorder} index={i} className="flex items-center gap-2">
                 <DragHandle controller={linkReorder} index={i} count={profile.links.length} label="link" />
+                <VisibilityToggle
+                  hidden={link.hiddenInPdf === true}
+                  onToggle={() => setLink(profile, i, { hiddenInPdf: link.hiddenInPdf ? undefined : true }, update)}
+                  label={`link ${link.label || link.url || i + 1}`}
+                />
                 <input
-                  className="input min-w-0 flex-1"
+                  className={`input min-w-0 flex-1 ${link.hiddenInPdf ? "opacity-50" : ""}`}
                   value={link.label}
                   onChange={(e) => setLink(profile, i, { label: e.target.value }, update)}
                   placeholder="LinkedIn"
                 />
                 <input
-                  className="input min-w-0 flex-[2]"
+                  className={`input min-w-0 flex-[2] ${link.hiddenInPdf ? "opacity-50" : ""}`}
                   value={link.url}
                   onChange={(e) => setLink(profile, i, { url: e.target.value }, update)}
                   onBlur={(e) => setLink(profile, i, { url: normalizeUrl(e.target.value) }, update)}
@@ -250,7 +323,7 @@ function SectionCard({
   switch (id) {
     case "summary":
       return (
-        <Card className="p-6">
+        <Card className={`p-6 ${isSectionHidden(profile, "summary") ? "opacity-80" : ""}`}>
           <SectionHeading
             title="Summary"
             icon={<FileText className="h-4 w-4" />}
@@ -258,6 +331,15 @@ function SectionCard({
             index={index}
             count={count}
             guide="summary"
+            visibility={{
+              hidden: isSectionHidden(profile, "summary") || profile.pdfHidden?.summary === true,
+              onToggle: () => {
+                const hidden = !(isSectionHidden(profile, "summary") || profile.pdfHidden?.summary === true);
+                setSectionHidden(profile, "summary", hidden, update);
+                setPdfFieldHidden(profile, "summary", hidden, update);
+              },
+              label: "summary section",
+            }}
             {...guideProps}
           />
           <TextArea
@@ -266,64 +348,20 @@ function SectionCard({
             onChange={(v) => update("summary", v)}
             rows={4}
             placeholder="A short, keyword-rich summary…"
+            dimmed={isSectionHidden(profile, "summary") || profile.pdfHidden?.summary === true}
           />
         </Card>
       );
     case "experience":
-      return (
-        <ExperienceSection
-          profile={profile}
-          update={update}
-          controller={controller}
-          index={index}
-          count={count}
-          {...guideProps}
-        />
-      );
+      return <ExperienceSection profile={profile} update={update} controller={controller} index={index} count={count} {...guideProps} />;
     case "education":
-      return (
-        <EducationSection
-          profile={profile}
-          update={update}
-          controller={controller}
-          index={index}
-          count={count}
-          {...guideProps}
-        />
-      );
+      return <EducationSection profile={profile} update={update} controller={controller} index={index} count={count} {...guideProps} />;
     case "skills":
-      return (
-        <SkillsSection
-          profile={profile}
-          update={update}
-          controller={controller}
-          index={index}
-          count={count}
-          {...guideProps}
-        />
-      );
+      return <SkillsSection profile={profile} update={update} controller={controller} index={index} count={count} {...guideProps} />;
     case "certifications":
-      return (
-        <CertificationsSection
-          profile={profile}
-          update={update}
-          controller={controller}
-          index={index}
-          count={count}
-          {...guideProps}
-        />
-      );
+      return <CertificationsSection profile={profile} update={update} controller={controller} index={index} count={count} {...guideProps} />;
     case "projects":
-      return (
-        <ProjectsSection
-          profile={profile}
-          update={update}
-          controller={controller}
-          index={index}
-          count={count}
-          {...guideProps}
-        />
-      );
+      return <ProjectsSection profile={profile} update={update} controller={controller} index={index} count={count} {...guideProps} />;
     default:
       return null;
   }
@@ -340,6 +378,7 @@ function SectionHeading({
   openGuide,
   onToggleGuide,
   guideRef,
+  visibility,
 }: {
   title: string;
   icon: ReactNode;
@@ -351,42 +390,48 @@ function SectionHeading({
   openGuide: GuideSection | null;
   onToggleGuide: (section: GuideSection) => void;
   guideRef: React.RefObject<HTMLDivElement | null>;
+  visibility?: { hidden: boolean; onToggle: () => void; label: string };
 }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
         <DragHandle controller={controller} index={index} count={count} label="resume section" />
-        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
+        <h2 className={`flex min-w-0 items-center gap-2 text-sm font-semibold ${visibility?.hidden ? "text-slate-400" : "text-white"}`}>
           <span className="text-accent-400">{icon}</span>
           {title}
+          {visibility?.hidden && <span className="text-[10px] font-normal text-amber-400/80">(hidden in PDF)</span>}
         </h2>
         <SectionGuide section={guide} openGuide={openGuide} onToggle={onToggleGuide} containerRef={guideRef} />
+        {visibility && <VisibilityToggle hidden={visibility.hidden} onToggle={visibility.onToggle} label={visibility.label} />}
       </div>
       {action}
     </div>
   );
 }
 
-function ExperienceSection({
-  profile,
-  update,
-  controller,
-  index,
-  count,
-  openGuide,
-  onToggleGuide,
-  guideRef,
-}: SectionComponentProps) {
+type SectionComponentProps = {
+  profile: Profile;
+  update: Updater;
+  controller: DragReorderController;
+  index: number;
+  count: number;
+  openGuide: GuideSection | null;
+  onToggleGuide: (section: GuideSection) => void;
+  guideRef: React.RefObject<HTMLDivElement | null>;
+};
+
+function ExperienceSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("experience", moveItem(profile.experience, from, to)));
+  const hidden = isSectionHidden(profile, "experience");
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${hidden ? "opacity-80" : ""}`}>
       <SectionHeading
         title="Experience"
         icon={<Briefcase className="h-4 w-4" />}
         action={
           <button
             className="btn-ghost text-xs"
-            onClick={() => update("experience", [...profile.experience, { id: uid(), title: "", company: "", location: "", startDate: "", endDate: "", current: false, description: "" }])}
+            onClick={() => update("experience", [...profile.experience, { id: uid(), title: "", company: "", location: "", startDate: "", endDate: "", current: false, description: "", bullets: [makeBulletItem("")] }])}
           >
             <Plus className="h-3.5 w-3.5" /> Add role
           </button>
@@ -398,21 +443,19 @@ function ExperienceSection({
         openGuide={openGuide}
         onToggleGuide={onToggleGuide}
         guideRef={guideRef}
+        visibility={{ hidden, onToggle: () => setSectionHidden(profile, "experience", !hidden, update), label: "experience section" }}
       />
       {profile.experience.length === 0 && <p className="muted text-xs">No roles yet.</p>}
       <div className="space-y-4">
         {profile.experience.map((exp, i) => (
-          <SortableZone
-            key={exp.id}
-            controller={reorder}
-            index={i}
-            className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"
-          >
+          <SortableZone key={exp.id} controller={reorder} index={i} className={`rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 ${exp.hiddenInPdf ? "opacity-70" : ""}`}>
             <ItemToolbar
               controller={reorder}
               index={i}
               count={profile.experience.length}
               label="experience entry"
+              hidden={exp.hiddenInPdf === true}
+              onToggleHidden={() => setExperience(profile, i, { hiddenInPdf: exp.hiddenInPdf ? undefined : true }, update)}
               onRemove={() => update("experience", profile.experience.filter((_, idx) => idx !== i))}
             />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -422,20 +465,15 @@ function ExperienceSection({
               <Field label="Start date" value={exp.startDate} onChange={(v) => setExperience(profile, i, { startDate: v }, update)} placeholder="Mon YYYY" />
               <Field label="End date" value={exp.endDate} onChange={(v) => setExperience(profile, i, { endDate: v }, update)} placeholder="Present" />
               <label className="flex items-end gap-2 pb-2 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={exp.current}
-                  onChange={(e) => setExperience(profile, i, { current: e.target.checked }, update)}
-                  className="h-4 w-4 rounded border-white/20 bg-transparent accent-accent-500"
-                />
+                <input type="checkbox" checked={exp.current} onChange={(e) => setExperience(profile, i, { current: e.target.checked }, update)} className="h-4 w-4 rounded border-white/20 bg-transparent accent-accent-500" />
                 Currently employed
               </label>
             </div>
             <div className="mt-3">
-              <BulletFields
+              <BulletItemsEditor
                 label="Description / bullets"
-                value={exp.description}
-                onChange={(v) => setExperience(profile, i, { description: v }, update)}
+                bullets={exp.bullets ?? []}
+                onChange={(bullets) => setExperience(profile, i, { bullets, description: bulletItemsToDescription(bullets) }, update)}
               />
             </div>
           </SortableZone>
@@ -445,27 +483,16 @@ function ExperienceSection({
   );
 }
 
-function EducationSection({
-  profile,
-  update,
-  controller,
-  index,
-  count,
-  openGuide,
-  onToggleGuide,
-  guideRef,
-}: SectionComponentProps) {
+function EducationSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("education", moveItem(profile.education, from, to)));
+  const hidden = isSectionHidden(profile, "education");
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${hidden ? "opacity-80" : ""}`}>
       <SectionHeading
         title="Education"
         icon={<GraduationCap className="h-4 w-4" />}
         action={
-          <button
-            className="btn-ghost text-xs"
-            onClick={() => update("education", [...profile.education, { id: uid(), school: "", degree: "", field: "", startDate: "", endDate: "", details: "" }])}
-          >
+          <button className="btn-ghost text-xs" onClick={() => update("education", [...profile.education, { id: uid(), school: "", degree: "", field: "", startDate: "", endDate: "", details: "", bullets: [] }])}>
             <Plus className="h-3.5 w-3.5" /> Add education
           </button>
         }
@@ -476,21 +503,19 @@ function EducationSection({
         openGuide={openGuide}
         onToggleGuide={onToggleGuide}
         guideRef={guideRef}
+        visibility={{ hidden, onToggle: () => setSectionHidden(profile, "education", !hidden, update), label: "education section" }}
       />
       {profile.education.length === 0 && <p className="muted text-xs">No education entries yet.</p>}
       <div className="space-y-4">
         {profile.education.map((edu, i) => (
-          <SortableZone
-            key={edu.id}
-            controller={reorder}
-            index={i}
-            className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"
-          >
+          <SortableZone key={edu.id} controller={reorder} index={i} className={`rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 ${edu.hiddenInPdf ? "opacity-70" : ""}`}>
             <ItemToolbar
               controller={reorder}
               index={i}
               count={profile.education.length}
               label="education entry"
+              hidden={edu.hiddenInPdf === true}
+              onToggleHidden={() => setEducation(profile, i, { hiddenInPdf: edu.hiddenInPdf ? undefined : true }, update)}
               onRemove={() => update("education", profile.education.filter((_, idx) => idx !== i))}
             />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -501,7 +526,11 @@ function EducationSection({
               <Field label="End date" value={edu.endDate} onChange={(v) => setEducation(profile, i, { endDate: v }, update)} />
             </div>
             <div className="mt-3">
-              <TextArea label="Details" value={edu.details} onChange={(v) => setEducation(profile, i, { details: v }, update)} rows={2} />
+              <BulletItemsEditor
+                label="Details"
+                bullets={edu.bullets ?? []}
+                onChange={(bullets) => setEducation(profile, i, { bullets, details: bulletItemsToDescription(bullets) }, update)}
+              />
             </div>
           </SortableZone>
         ))}
@@ -511,6 +540,7 @@ function EducationSection({
 }
 
 function SkillsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
+  const hidden = isSectionHidden(profile, "skills");
   const groupReorder = useDragReorder((from, to) => {
     const [core, ...custom] = profile.skills;
     update("skills", [core, ...moveItem(custom, from, to)]);
@@ -523,7 +553,7 @@ function SkillsSection({ profile, update, controller, index, count, openGuide, o
       const target = groups[to.group];
       if (!source || !target) return;
       const [moved] = source.items.splice(from.index, 1);
-      if (moved === undefined) return;
+      if (!moved) return;
       target.items.splice(to.index, 0, moved);
       update("skills", groups);
     },
@@ -539,7 +569,7 @@ function SkillsSection({ profile, update, controller, index, count, openGuide, o
   }
 
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${hidden ? "opacity-80" : ""}`}>
       <SectionHeading
         title="Skills"
         icon={<Sparkles className="h-4 w-4" />}
@@ -555,9 +585,10 @@ function SkillsSection({ profile, update, controller, index, count, openGuide, o
         openGuide={openGuide}
         onToggleGuide={onToggleGuide}
         guideRef={guideRef}
+        visibility={{ hidden, onToggle: () => setSectionHidden(profile, "skills", !hidden, update), label: "skills section" }}
       />
       <p className="muted mb-4 text-xs">
-        Core is required and always first. Add custom groups for systems, software, or other skill categories, then drag skills between groups with the handles.
+        Core is required and always first. Use the eye icons to hide a group or individual skill from the PDF without removing it from your working profile.
       </p>
       <div className="space-y-4">
         {profile.skills.map((group, groupIndex) => (
@@ -565,7 +596,6 @@ function SkillsSection({ profile, update, controller, index, count, openGuide, o
             key={group.id}
             profile={profile}
             update={update}
-            group={group}
             groupIndex={groupIndex}
             groupCount={profile.skills.length}
             groupReorder={groupReorder}
@@ -580,7 +610,6 @@ function SkillsSection({ profile, update, controller, index, count, openGuide, o
 function SkillGroupCard({
   profile,
   update,
-  group,
   groupIndex,
   groupCount,
   groupReorder,
@@ -588,50 +617,45 @@ function SkillGroupCard({
 }: {
   profile: Profile;
   update: Updater;
-  group: Profile["skills"][number];
   groupIndex: number;
   groupCount: number;
   groupReorder: DragReorderController;
   itemReorder: GroupedDragReorderController;
 }) {
+  const group = profile.skills[groupIndex];
   const isCore = groupIndex === 0 || group.locked === true;
   const customIndex = groupIndex - 1;
 
   function addSkill() {
     const groups = structuredClone(profile.skills);
-    groups[groupIndex] = {
-      ...groups[groupIndex],
-      items: [...groups[groupIndex].items, ""],
-    };
+    groups[groupIndex].items.push(makeSkillItem(""));
     update("skills", groups);
   }
 
   function removeGroup() {
-    if (group.items.some(Boolean) && !window.confirm(`Remove "${group.group}" and its skills?`)) return;
+    if (group.items.some((item) => item.text.trim()) && !window.confirm(`Remove "${group.group}" and its skills?`)) return;
     update("skills", profile.skills.filter((_, i) => i !== groupIndex));
   }
 
   const card = (
-    <Card className="p-4">
+    <Card className={`p-4 ${group.hiddenInPdf ? "opacity-70" : ""}`}>
       <div className="mb-3 flex items-center gap-2">
         {isCore ? (
           <span className="flex h-8 w-8 shrink-0 items-center justify-center text-slate-500" title="Required group">
             <Lock className="h-3.5 w-3.5" />
           </span>
         ) : (
-          <DragHandle
-            controller={groupReorder}
-            index={customIndex}
-            count={Math.max(0, groupCount - 1)}
-            label="skill group"
-          />
+          <DragHandle controller={groupReorder} index={customIndex} count={Math.max(0, groupCount - 1)} label="skill group" />
         )}
+        <VisibilityToggle
+          hidden={group.hiddenInPdf === true}
+          onToggle={() => setSkillGroup(profile, groupIndex, { hiddenInPdf: group.hiddenInPdf ? undefined : true }, update)}
+          label={`skill group ${group.group}`}
+        />
         {isCore ? (
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-100">Core</span>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-500">
-              Required
-            </span>
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-500">Required</span>
           </div>
         ) : (
           <input
@@ -647,27 +671,23 @@ function SkillGroupCard({
       </div>
       <div className="space-y-2">
         {group.items.map((skill, i) => (
-          <GroupedSortableZone
-            key={`skill-${group.id}-${i}`}
-            controller={itemReorder}
-            groupIndex={groupIndex}
-            index={i}
-            className="flex items-center gap-2"
-          >
+          <GroupedSortableZone key={skill.id} controller={itemReorder} groupIndex={groupIndex} index={i} className="flex items-center gap-2">
             <GroupedDragHandle controller={itemReorder} groupIndex={groupIndex} index={i} label="skill" />
+            <VisibilityToggle
+              hidden={skill.hiddenInPdf === true}
+              onToggle={() => setSkillGroupItem(profile, groupIndex, i, { hiddenInPdf: skill.hiddenInPdf ? undefined : true }, update)}
+              label={`skill ${skill.text || i + 1}`}
+            />
             <input
-              className="input min-w-0 flex-1"
-              value={skill}
-              onChange={(e) => setSkillGroupItem(profile, groupIndex, i, e.target.value, update)}
+              className={`input min-w-0 flex-1 ${skill.hiddenInPdf ? "opacity-50" : ""}`}
+              value={skill.text}
+              onChange={(e) => setSkillGroupItem(profile, groupIndex, i, { text: e.target.value }, update)}
               placeholder={isCore ? "Core skill" : "Custom skill"}
             />
             <RemoveIconButton
               onClick={() => {
                 const groups = structuredClone(profile.skills);
-                groups[groupIndex] = {
-                  ...groups[groupIndex],
-                  items: groups[groupIndex].items.filter((_, idx) => idx !== i),
-                };
+                groups[groupIndex].items = groups[groupIndex].items.filter((_, idx) => idx !== i);
                 update("skills", groups);
               }}
             />
@@ -677,17 +697,9 @@ function SkillGroupCard({
           controller={itemReorder}
           groupIndex={groupIndex}
           index={group.items.length}
-          className={
-            group.items.length === 0
-              ? "rounded-md border border-dashed border-white/10 px-3 py-2"
-              : "h-4 rounded-md"
-          }
+          className={group.items.length === 0 ? "rounded-md border border-dashed border-white/10 px-3 py-2" : "h-4 rounded-md"}
         >
-          {group.items.length === 0 && (
-            <p className="muted text-xs">
-              {itemReorder.dragging ? "Drop a skill here" : "No skills in this group yet."}
-            </p>
-          )}
+          {group.items.length === 0 && <p className="muted text-xs">{itemReorder.dragging ? "Drop a skill here" : "No skills in this group yet."}</p>}
         </GroupedSortableZone>
       </div>
       <button className="btn-ghost mt-3 text-xs" onClick={addSkill}>
@@ -696,27 +708,19 @@ function SkillGroupCard({
     </Card>
   );
 
-  return isCore ? (
-    card
-  ) : (
-    <SortableZone controller={groupReorder} index={customIndex}>
-      {card}
-    </SortableZone>
-  );
+  return isCore ? card : <SortableZone controller={groupReorder} index={customIndex}>{card}</SortableZone>;
 }
 
 function CertificationsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("certifications", moveItem(profile.certifications, from, to)));
+  const hidden = isSectionHidden(profile, "certifications");
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${hidden ? "opacity-80" : ""}`}>
       <SectionHeading
         title="Certifications"
         icon={<Sparkles className="h-4 w-4" />}
         action={
-          <button
-            className="btn-ghost text-xs"
-            onClick={() => update("certifications", [...profile.certifications, { id: uid(), name: "", issuer: "", date: "", credentialId: "" }])}
-          >
+          <button className="btn-ghost text-xs" onClick={() => update("certifications", [...profile.certifications, { id: uid(), name: "", issuer: "", date: "", credentialId: "" }])}>
             <Plus className="h-3.5 w-3.5" /> Add certification
           </button>
         }
@@ -727,32 +731,26 @@ function CertificationsSection({ profile, update, controller, index, count, open
         openGuide={openGuide}
         onToggleGuide={onToggleGuide}
         guideRef={guideRef}
+        visibility={{ hidden, onToggle: () => setSectionHidden(profile, "certifications", !hidden, update), label: "certifications section" }}
       />
       {profile.certifications.length === 0 && <p className="muted text-xs">No certifications yet.</p>}
       <div className="space-y-4">
         {profile.certifications.map((cert, i) => (
-          <SortableZone
-            key={cert.id}
-            controller={reorder}
-            index={i}
-            className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"
-          >
+          <SortableZone key={cert.id} controller={reorder} index={i} className={`rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 ${cert.hiddenInPdf ? "opacity-70" : ""}`}>
             <ItemToolbar
               controller={reorder}
               index={i}
               count={profile.certifications.length}
               label="certification"
+              hidden={cert.hiddenInPdf === true}
+              onToggleHidden={() => setCert(profile, i, { hiddenInPdf: cert.hiddenInPdf ? undefined : true }, update)}
               onRemove={() => update("certifications", profile.certifications.filter((_, idx) => idx !== i))}
             />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field label="Name" value={cert.name} onChange={(v) => setCert(profile, i, { name: v }, update)} />
               <Field label="Issuer" value={cert.issuer} onChange={(v) => setCert(profile, i, { issuer: v }, update)} />
               <Field label="Date" value={cert.date} onChange={(v) => setCert(profile, i, { date: v }, update)} />
-              <Field
-                label="ID / License #"
-                value={cert.credentialId}
-                onChange={(v) => setCert(profile, i, { credentialId: v }, update)}
-              />
+              <Field label="ID / License #" value={cert.credentialId} onChange={(v) => setCert(profile, i, { credentialId: v }, update)} />
             </div>
           </SortableZone>
         ))}
@@ -763,16 +761,14 @@ function CertificationsSection({ profile, update, controller, index, count, open
 
 function ProjectsSection({ profile, update, controller, index, count, openGuide, onToggleGuide, guideRef }: SectionComponentProps) {
   const reorder = useDragReorder((from, to) => update("projects", moveItem(profile.projects, from, to)));
+  const hidden = isSectionHidden(profile, "projects");
   return (
-    <Card className="p-6">
+    <Card className={`p-6 ${hidden ? "opacity-80" : ""}`}>
       <SectionHeading
         title="Projects"
         icon={<Link2 className="h-4 w-4" />}
         action={
-          <button
-            className="btn-ghost text-xs"
-            onClick={() => update("projects", [...profile.projects, { id: uid(), name: "", description: "", link: "" }])}
-          >
+          <button className="btn-ghost text-xs" onClick={() => update("projects", [...profile.projects, { id: uid(), name: "", description: "", link: "", bullets: [makeBulletItem("")] }])}>
             <Plus className="h-3.5 w-3.5" /> Add project
           </button>
         }
@@ -783,21 +779,19 @@ function ProjectsSection({ profile, update, controller, index, count, openGuide,
         openGuide={openGuide}
         onToggleGuide={onToggleGuide}
         guideRef={guideRef}
+        visibility={{ hidden, onToggle: () => setSectionHidden(profile, "projects", !hidden, update), label: "projects section" }}
       />
       {profile.projects.length === 0 && <p className="muted text-xs">No projects yet.</p>}
       <div className="space-y-4">
         {profile.projects.map((project, i) => (
-          <SortableZone
-            key={project.id}
-            controller={reorder}
-            index={i}
-            className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"
-          >
+          <SortableZone key={project.id} controller={reorder} index={i} className={`rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 ${project.hiddenInPdf ? "opacity-70" : ""}`}>
             <ItemToolbar
               controller={reorder}
               index={i}
               count={profile.projects.length}
               label="project"
+              hidden={project.hiddenInPdf === true}
+              onToggleHidden={() => setProject(profile, i, { hiddenInPdf: project.hiddenInPdf ? undefined : true }, update)}
               onRemove={() => update("projects", profile.projects.filter((_, idx) => idx !== i))}
             />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -805,7 +799,11 @@ function ProjectsSection({ profile, update, controller, index, count, openGuide,
               <Field label="Link" value={project.link} onChange={(v) => setProject(profile, i, { link: v }, update)} />
             </div>
             <div className="mt-3">
-              <TextArea label="Description" value={project.description} onChange={(v) => setProject(profile, i, { description: v }, update)} rows={2} />
+              <BulletItemsEditor
+                label="Description"
+                bullets={project.bullets ?? []}
+                onChange={(bullets) => setProject(profile, i, { bullets, description: bulletItemsToDescription(bullets) }, update)}
+              />
             </div>
           </SortableZone>
         ))}
@@ -814,16 +812,21 @@ function ProjectsSection({ profile, update, controller, index, count, openGuide,
   );
 }
 
-type SectionComponentProps = {
-  profile: Profile;
-  update: Updater;
-  controller: DragReorderController;
-  index: number;
-  count: number;
-  openGuide: GuideSection | null;
-  onToggleGuide: (section: GuideSection) => void;
-  guideRef: React.RefObject<HTMLDivElement | null>;
-};
+function VisibilityToggle({ hidden, onToggle, label }: { hidden: boolean; onToggle: () => void; label: string }) {
+  const Icon = hidden ? EyeOff : Eye;
+  return (
+    <button
+      type="button"
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition ${hidden ? "border-amber-400/30 bg-amber-400/10 text-amber-300" : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"}`}
+      title={hidden ? `Show ${label} in PDF` : `Hide ${label} from PDF`}
+      aria-label={hidden ? `Show ${label} in PDF` : `Hide ${label} from PDF`}
+      aria-pressed={hidden}
+      onClick={onToggle}
+    >
+      <Icon className="h-3.5 w-3.5" />
+    </button>
+  );
+}
 
 function SectionGuide({
   section,
@@ -883,15 +886,21 @@ function ItemToolbar({
   count,
   label,
   onRemove,
+  hidden,
+  onToggleHidden,
 }: {
   controller: DragReorderController;
   index: number;
   count: number;
   label: string;
   onRemove: () => void;
+  hidden?: boolean;
+  onToggleHidden?: () => void;
 }) {
   return (
     <div className="mb-2 flex items-center justify-end gap-2">
+      {hidden && <span className="mr-auto text-[10px] font-medium uppercase tracking-wider text-amber-400/80">Hidden in PDF</span>}
+      {onToggleHidden && <VisibilityToggle hidden={hidden === true} onToggle={onToggleHidden} label={label} />}
       <DragHandle controller={controller} index={index} count={count} label={label} />
       <RemoveIconButton onClick={onRemove} />
     </div>
@@ -906,38 +915,76 @@ function RemoveIconButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function Field({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  visibility,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  hint?: string;
+  visibility?: { hidden: boolean; onToggle: () => void; label: string };
+}) {
   return (
     <div>
-      <label className="label">{label}</label>
-      <input className="input" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <div className="flex items-center justify-between gap-2">
+        <label className="label mb-0">{label}</label>
+        <div className="flex items-center gap-2">
+          {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
+          {visibility && <VisibilityToggle hidden={visibility.hidden} onToggle={visibility.onToggle} label={visibility.label} />}
+        </div>
+      </div>
+      <input className={`input mt-1.5 ${visibility?.hidden ? "opacity-50" : ""}`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
     </div>
   );
 }
 
-function TextArea({ label, hint, value, onChange, rows, placeholder }: { label: string; hint?: string; value: string; onChange: (v: string) => void; rows: number; placeholder?: string }) {
+function TextArea({
+  label,
+  hint,
+  value,
+  onChange,
+  rows,
+  placeholder,
+  dimmed,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (v: string) => void;
+  rows: number;
+  placeholder?: string;
+  dimmed?: boolean;
+}) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <label className="label">{label}</label>
         {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
       </div>
-      <textarea className="input resize-y" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <textarea className={`input resize-y ${dimmed ? "opacity-50" : ""}`} rows={rows} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
     </div>
   );
 }
 
-function splitDescriptionBullets(value: string): string[] {
-  const lines = (value ?? "").replace(/\r\n?/g, "\n").split("\n");
-  // Keep each bullet exactly as typed. Trimming here would swallow trailing
-  // spaces as soon as the controlled textarea re-rendered.
-  return lines.map((line) => line.replace(/^\s*[-•*]\s+/, ""));
-}
-
-function BulletFields({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const bullets = splitDescriptionBullets(value);
+function BulletItemsEditor({
+  label,
+  bullets,
+  onChange,
+}: {
+  label: string;
+  bullets: BulletItem[];
+  onChange: (bullets: BulletItem[]) => void;
+}) {
+  const fallbackRef = useRef<BulletItem>(makeBulletItem(""));
+  const items = bullets.length ? bullets : [fallbackRef.current];
   const inputs = useRef<Array<HTMLTextAreaElement | null>>([]);
-  const bulletReorder = useDragReorder((from, to) => write(moveItem(bullets, from, to)));
+  const reorder = useDragReorder((from, to) => onChange(moveItem(items, from, to)));
 
   useEffect(() => {
     for (const element of inputs.current) {
@@ -947,46 +994,55 @@ function BulletFields({ label, value, onChange }: { label: string; value: string
       const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
       element.style.height = `${element.scrollHeight + borders}px`;
     }
-  }, [value]);
+  }, [items]);
 
-  function write(next: string[]) {
-    onChange(next.join("\n"));
+  function write(next: BulletItem[]) {
+    onChange(next.length ? next : [makeBulletItem("")]);
   }
 
   function addBullet(afterIndex: number) {
-    const next = [...bullets];
+    const next = [...items];
     const insertAt = afterIndex + 1;
-    next.splice(insertAt, 0, "");
+    next.splice(insertAt, 0, makeBulletItem(""));
     write(next);
     setTimeout(() => inputs.current[insertAt]?.focus(), 0);
   }
 
   function removeBullet(index: number) {
-    const next = bullets.filter((_, i) => i !== index);
-    write(next.length ? next : [""]);
+    const next = items.filter((_, i) => i !== index);
+    write(next.length ? next : [makeBulletItem("")]);
   }
 
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <label className="label">{label}</label>
-        <span className="text-[10px] text-slate-500">Drag to reorder • one bullet per field</span>
+        <span className="text-[10px] text-slate-500">Drag to reorder • eye hides from PDF</span>
       </div>
       <div className="space-y-2">
-        {bullets.map((bullet, i) => (
-          <SortableZone key={i} controller={bulletReorder} index={i} className="flex items-start gap-2">
-            <DragHandle controller={bulletReorder} index={i} count={bullets.length} label="bullet" />
+        {items.map((bullet, i) => (
+          <SortableZone key={bullet.id} controller={reorder} index={i} className="flex items-start gap-2">
+            <DragHandle controller={reorder} index={i} count={items.length} label="bullet" />
+            <VisibilityToggle
+              hidden={bullet.hiddenInPdf === true}
+              onToggle={() => {
+                const next = [...items];
+                next[i] = { ...bullet, hiddenInPdf: bullet.hiddenInPdf ? undefined : true };
+                write(next);
+              }}
+              label={`bullet ${i + 1}`}
+            />
             <span aria-hidden="true" className="mt-2 text-xs text-slate-500">•</span>
             <textarea
               ref={(element) => {
                 inputs.current[i] = element;
               }}
               rows={1}
-              className="input min-w-0 flex-1 resize-none overflow-hidden leading-5"
-              value={bullet}
+              className={`input min-w-0 flex-1 resize-none overflow-hidden leading-5 ${bullet.hiddenInPdf ? "opacity-50" : ""}`}
+              value={bullet.text}
               onChange={(event) => {
-                const next = [...bullets];
-                next[i] = event.target.value;
+                const next = [...items];
+                next[i] = { ...bullet, text: event.target.value };
                 write(next);
               }}
               onKeyDown={(event) => {
@@ -1002,7 +1058,7 @@ function BulletFields({ label, value, onChange }: { label: string; value: string
           </SortableZone>
         ))}
       </div>
-      <button className="btn-ghost mt-2 text-xs" onClick={() => addBullet(bullets.length - 1)}>
+      <button className="btn-ghost mt-2 text-xs" onClick={() => addBullet(items.length - 1)}>
         <Plus className="h-3.5 w-3.5" /> Add bullet
       </button>
     </div>
@@ -1012,11 +1068,13 @@ function BulletFields({ label, value, onChange }: { label: string; value: string
 function setExperience(profile: Profile, index: number, patch: Partial<Profile["experience"][number]>, update: Updater) {
   const list = structuredClone(profile.experience);
   list[index] = { ...list[index], ...patch };
+  if (patch.bullets) list[index].description = bulletItemsToDescription(patch.bullets, list[index].description);
   update("experience", list);
 }
 function setEducation(profile: Profile, index: number, patch: Partial<Profile["education"][number]>, update: Updater) {
   const list = structuredClone(profile.education);
   list[index] = { ...list[index], ...patch };
+  if (patch.bullets) list[index].details = bulletItemsToDescription(patch.bullets, list[index].details);
   update("education", list);
 }
 function setCert(profile: Profile, index: number, patch: Partial<Profile["certifications"][number]>, update: Updater) {
@@ -1027,28 +1085,23 @@ function setCert(profile: Profile, index: number, patch: Partial<Profile["certif
 function setProject(profile: Profile, index: number, patch: Partial<Profile["projects"][number]>, update: Updater) {
   const list = structuredClone(profile.projects);
   list[index] = { ...list[index], ...patch };
+  if (patch.bullets) list[index].description = bulletItemsToDescription(patch.bullets, list[index].description);
   update("projects", list);
 }
-function setSkillGroupItem(
-  profile: Profile,
-  groupIndex: number,
-  itemIndex: number,
-  value: string,
-  update: Updater,
-) {
+function setSkillGroup(profile: Profile, groupIndex: number, patch: Partial<Profile["skills"][number]>, update: Updater) {
   const groups = structuredClone(profile.skills);
-  groups[groupIndex].items[itemIndex] = value;
+  groups[groupIndex] = { ...groups[groupIndex], ...patch };
+  update("skills", groups);
+}
+function setSkillGroupItem(profile: Profile, groupIndex: number, itemIndex: number, patch: Partial<SkillItem>, update: Updater) {
+  const groups = structuredClone(profile.skills);
+  groups[groupIndex].items[itemIndex] = { ...groups[groupIndex].items[itemIndex], ...patch };
   update("skills", groups);
 }
 
 function skillGroupNameConflict(profile: Profile, groupIndex: number, value: string): boolean {
   const normalized = value.trim().toLowerCase();
-  return (
-    normalized === "core" ||
-    profile.skills.some(
-      (group, i) => i !== groupIndex && group.group.trim().toLowerCase() === normalized,
-    )
-  );
+  return normalized === "core" || profile.skills.some((group, i) => i !== groupIndex && group.group.trim().toLowerCase() === normalized);
 }
 
 function setSkillGroupName(profile: Profile, groupIndex: number, value: string, update: Updater) {

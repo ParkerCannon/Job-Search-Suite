@@ -405,7 +405,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
             <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.02] p-1" role="group" aria-label="PDF length">
               <button
                 type="button"
-                title="Fit to one page. Long roles may have lower-value bullets removed."
+                title="Fit to one page by adjusting font size and margins. No content is removed."
                 onClick={() => changePdfPageMode("single")}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   pdfPageMode === "single" ? "bg-accent-500/15 text-accent-400" : "text-slate-400 hover:text-white"
@@ -514,7 +514,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
                         {pdfFitStatus === "calculating" && "Finding the best one-page fit..."}
                         {pdfFitStatus === "ready" && !pdfCustomized && `Best fit for 1 page: ${formatPdfFontSize(pdfFontSize)} pt · ${pdfMarginInches.toFixed(2)} in`}
                         {pdfFitStatus === "ready" && pdfCustomized && "Custom one-page settings. Restore the recommended fit below."}
-                        {pdfFitStatus === "none" && "No one-page fit found. Shorten the resume or use Multi-page."}
+                        {pdfFitStatus === "none" && "No one-page fit found. Hide content, shorten it, or use Multi-page."}
                         {pdfFitStatus === "idle" && "One-page defaults are set automatically."}
                       </div>
                       {(pdfCustomized || pdfFitStatus === "none") && (

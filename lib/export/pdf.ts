@@ -1,4 +1,13 @@
-import { flattenSkillGroups, PDF_FONT_SIZE_RANGE, PDF_MARGIN_INCHES, type PdfFontSize, type PdfPageMode, type Profile } from "../types";
+import {
+  PDF_FONT_SIZE_RANGE,
+  PDF_MARGIN_INCHES,
+  type BulletItem,
+  type PdfFontSize,
+  type PdfPageMode,
+  type Profile,
+  type ResumeSectionId,
+  visibleBulletItems,
+} from "../types";
 
 const PAGE_WIDTH = 612; // US Letter, points
 const PAGE_HEIGHT = 792;
@@ -45,13 +54,6 @@ function scaleSize(value: number): number {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ACTION_VERBS = new Set(
-  `achieved built coordinated created delivered designed developed directed drove established executed generated
-   implemented improved increased led managed maintained operated optimized organized oversaw prepared produced
-   reduced resolved supported trained verified wrote`
-    .split(/\s+/)
-    .filter(Boolean),
-);
 
 type Rgb = [number, number, number];
 type JsPdf = InstanceType<(typeof import("jspdf"))["jsPDF"]>;
@@ -119,42 +121,54 @@ function dateRange(start: string, end: string, current: boolean): string {
   return [startDate, endDate].filter(Boolean).join(" - ");
 }
 
-function splitBullets(description: string): string[] {
-  return cleanText(description)
-    .split(/\n/)
-    .map((line) => line.replace(/^[-•*]\s+/, "").trim())
+function visibleBullets(items: BulletItem[] | undefined, fallback: string): string[] {
+  return visibleBulletItems(items, fallback, false)
+    .map((item) => cleanText(item.text))
     .filter(Boolean);
 }
 
-function bulletScore(text: string): number {
-  const value = cleanText(text);
-  const firstWord = value.split(/\s+/)[0]?.replace(/[^A-Za-z]/g, "").toLowerCase() ?? "";
-  let score = 0;
-  if (/\d/.test(value)) score += 4;
-  if (ACTION_VERBS.has(firstWord)) score += 3;
-  if (/\b(responsible for|helped|worked|assisted with|tasked with)\b/i.test(value)) score -= 3;
-  if (value.length > 45) score += 1;
-  return score;
+export function filterProfileForPdf(profile: Profile): Profile {
+  const hidden = profile.pdfHidden ?? {};
+  const hiddenSections = hidden.sections ?? {};
+  const isSectionHidden = (id: ResumeSectionId) => hiddenSections[id] === true;
+
+  return {
+    ...profile,
+    headline: hidden.headline ? "" : profile.headline,
+    email: hidden.email ? "" : profile.email,
+    phone: hidden.phone ? "" : profile.phone,
+    location: hidden.location ? "" : profile.location,
+    links: profile.links.filter((link) => !link.hiddenInPdf),
+    summary: hidden.summary || isSectionHidden("summary") ? "" : profile.summary,
+    experience: isSectionHidden("experience")
+      ? []
+      : profile.experience
+          .filter((entry) => !entry.hiddenInPdf)
+          .map((entry) => ({ ...entry, bullets: visibleBulletItems(entry.bullets, entry.description, false) })),
+    education: isSectionHidden("education")
+      ? []
+      : profile.education
+          .filter((entry) => !entry.hiddenInPdf)
+          .map((entry) => ({ ...entry, bullets: visibleBulletItems(entry.bullets, entry.details, false) })),
+    skills: isSectionHidden("skills")
+      ? []
+      : profile.skills
+          .filter((group) => !group.hiddenInPdf)
+          .map((group) => ({ ...group, items: group.items.filter((item) => !item.hiddenInPdf) }))
+          .filter((group) => group.items.length > 0),
+    certifications: isSectionHidden("certifications")
+      ? []
+      : profile.certifications.filter((entry) => !entry.hiddenInPdf),
+    projects: isSectionHidden("projects")
+      ? []
+      : profile.projects
+          .filter((entry) => !entry.hiddenInPdf)
+          .map((entry) => ({ ...entry, bullets: visibleBulletItems(entry.bullets, entry.description, false) })),
+  };
 }
 
-/** Non-destructive one-page helper: drops the weakest bullets only from long roles. */
-function trimLowValueBullets(profile: Profile): Profile {
-  const experience = profile.experience.map((role) => {
-    const bullets = splitBullets(role.description);
-    if (bullets.length <= 3) return role;
-    const ranked = bullets
-      .map((text, index) => ({ text, index, score: bulletScore(text) }))
-      .sort((a, b) => a.score - b.score || b.index - a.index);
-    const drop = new Set(ranked.slice(0, bullets.length - 3).map((item) => item.index));
-    return {
-      ...role,
-      description: bullets.filter((_, index) => !drop.has(index)).join("\n"),
-    };
-  });
-  return { ...profile, experience };
-}
-
-function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: RenderOptions): JsPdf {
+function renderCandidate(jsPDF: JsPdfConstructor, sourceProfile: Profile, options: RenderOptions): JsPdf {
+  const profile = filterProfileForPdf(sourceProfile);
   const doc: JsPdf = new jsPDF({ unit: "pt", format: "letter", compress: true });
   const { x: marginX, y: marginY } = options.margins;
   const contentWidth = PAGE_WIDTH - marginX * 2;
@@ -312,69 +326,74 @@ function renderCandidate(jsPDF: JsPdfConstructor, profile: Profile, options: Ren
   const lineTwo = links.join(" | ");
   writeCentered(lineTwo, contentWidth, contactSize, contactLeading, "normal", MUTED);
 
-  const summary = cleanText(profile.summary).replace(/\s+/g, " ");
-  if (summary) {
-    section("PROFESSIONAL SUMMARY");
-    write(summary, contentWidth, options.bodySize, leading, "normal", BODY);
-  }
+  const sectionRenderers: Record<ResumeSectionId, () => void> = {
+    summary: () => {
+      const summary = cleanText(profile.summary).replace(/\s+/g, " ");
+      if (!summary) return;
+      section("PROFESSIONAL SUMMARY");
+      write(summary, contentWidth, options.bodySize, leading, "normal", BODY);
+    },
+    experience: () => {
+      if (!profile.experience.length) return;
+      section("EXPERIENCE");
+      for (const role of profile.experience) {
+        const title = [role.title, role.company].map((value) => cleanText(value)).filter(Boolean).join(", ");
+        const meta = dateRange(role.startDate, role.endDate, role.current);
+        const withLocation = [meta, cleanText(role.location)].filter(Boolean).join(" | ");
+        writeEntry(title, withLocation, visibleBullets(role.bullets, role.description));
+      }
+    },
+    education: () => {
+      if (!profile.education.length) return;
+      section("EDUCATION");
+      for (const edu of profile.education) {
+        const title = [edu.degree, edu.field, edu.school]
+          .map((value) => cleanText(value))
+          .filter(Boolean)
+          .join(", ");
+        writeEntry(title, dateRange(edu.startDate, edu.endDate, false), visibleBullets(edu.bullets, edu.details));
+      }
+    },
+    skills: () => {
+      const skillGroups = profile.skills.filter((group) => group.items.length > 0);
+      if (!skillGroups.length) return;
+      section("SKILLS");
+      for (const group of skillGroups) {
+        writeSkillGroup(group.group, group.items.map((item) => item.text));
+      }
+    },
+    certifications: () => {
+      if (!profile.certifications.length) return;
+      section("CERTIFICATIONS");
+      for (const cert of profile.certifications) {
+        const credential = cleanText(cert.credentialId);
+        const value = [
+          cert.name,
+          cert.issuer,
+          normalizeMonthYear(cert.date),
+          credential ? `ID ${credential}` : "",
+        ]
+          .map((item) => cleanText(item))
+          .filter(Boolean)
+          .join(" | ");
+        writeBullet(value);
+      }
+    },
+    projects: () => {
+      if (!profile.projects.length) return;
+      section("PROJECTS");
+      for (const project of profile.projects) {
+        const title = [project.name, displayUrl(project.link)]
+          .map((value) => cleanText(value))
+          .filter(Boolean)
+          .join(", ");
+        writeEntry(title, "", visibleBullets(project.bullets, project.description));
+      }
+    },
+  };
 
-  if (profile.experience.length) {
-    section("EXPERIENCE");
-    for (const role of profile.experience) {
-      const title = [role.title, role.company].map((value) => cleanText(value)).filter(Boolean).join(", ");
-      const meta = dateRange(role.startDate, role.endDate, role.current);
-      const withLocation = [meta, cleanText(role.location)].filter(Boolean).join(" | ");
-      writeEntry(title, withLocation, splitBullets(role.description));
-    }
-  }
-
-  const skillGroups = flattenSkillGroups(profile.skills).length
-    ? profile.skills
-    : [];
-  if (skillGroups.length) {
-    section("SKILLS");
-    for (const group of skillGroups) {
-      writeSkillGroup(group.group, group.items);
-    }
-  }
-
-  if (profile.certifications.length) {
-    section("CERTIFICATIONS");
-    for (const cert of profile.certifications) {
-      const credential = cleanText(cert.credentialId);
-      const value = [
-        cert.name,
-        cert.issuer,
-        normalizeMonthYear(cert.date),
-        credential ? `ID ${credential}` : "",
-      ]
-        .map((item) => cleanText(item))
-        .filter(Boolean)
-        .join(" | ");
-      writeBullet(value);
-    }
-  }
-
-  if (profile.education.length) {
-    section("EDUCATION");
-    for (const edu of profile.education) {
-      const title = [edu.degree, edu.field, edu.school]
-        .map((value) => cleanText(value))
-        .filter(Boolean)
-        .join(", ");
-      writeEntry(title, dateRange(edu.startDate, edu.endDate, false), splitBullets(edu.details));
-    }
-  }
-
-  if (profile.projects.length) {
-    section("PROJECTS");
-    for (const project of profile.projects) {
-      const title = [project.name, displayUrl(project.link)]
-        .map((value) => cleanText(value))
-        .filter(Boolean)
-        .join(", ");
-      writeEntry(title, "", splitBullets(project.description));
-    }
+  for (const sectionId of profile.sectionOrder) {
+    sectionRenderers[sectionId]?.();
   }
 
   return doc;
@@ -386,7 +405,7 @@ type BuildResumeOptions = {
   marginInches: number;
 };
 
-function buildResumeDocument(
+export function buildResumeDocument(
   jsPDF: JsPdfConstructor,
   profile: Profile,
   options: BuildResumeOptions,
@@ -394,14 +413,7 @@ function buildResumeDocument(
   const chosenSize = clampFontSize(options.fontSize);
   const marginPoints = clampMarginPoints(options.marginInches);
   const margins: Margins = { x: marginPoints, y: marginPoints };
-  const build = (candidate: Profile, bodySize: number) =>
-    renderCandidate(jsPDF, candidate, { margins, bodySize });
-
-  let doc = build(profile, chosenSize);
-  if ((options.pageMode ?? "single") === "single" && doc.getNumberOfPages() > 1) {
-    doc = build(trimLowValueBullets(profile), chosenSize);
-  }
-  return doc;
+  return renderCandidate(jsPDF, profile, { margins, bodySize: chosenSize });
 }
 
 export type OnePageFit = { fontSize: number; marginInches: number };
@@ -452,9 +464,10 @@ export async function exportProfilePdf(
 
   let doc = buildResumeDocument(jsPDF, profile, { pageMode, fontSize, marginInches });
 
-  // Preserve an explicitly chosen size and margin. Only the default auto-fits by shrinking.
+  // Preserve an explicitly chosen size and margin. Default single-page export may
+  // shrink to the minimum ATS-safe size, but it must never drop content.
   if (pageMode === "single" && doc.getNumberOfPages() > 1 && !explicitSize) {
-    doc = buildResumeDocument(jsPDF, trimLowValueBullets(profile), {
+    doc = buildResumeDocument(jsPDF, profile, {
       pageMode: "single",
       fontSize: MIN_BODY_SIZE,
       marginInches,

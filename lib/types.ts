@@ -5,6 +5,13 @@ export const WORKING_PROFILE_SOURCES: ProfileSource[] = ["active", "imported"];
 export interface LinkItem {
   label: string;
   url: string;
+  hiddenInPdf?: boolean;
+}
+
+export interface BulletItem {
+  id: string;
+  text: string;
+  hiddenInPdf?: boolean;
 }
 
 export interface Experience {
@@ -16,6 +23,8 @@ export interface Experience {
   endDate: string;
   current: boolean;
   description: string;
+  bullets?: BulletItem[];
+  hiddenInPdf?: boolean;
 }
 
 export interface Education {
@@ -26,6 +35,8 @@ export interface Education {
   startDate: string;
   endDate: string;
   details: string;
+  bullets?: BulletItem[];
+  hiddenInPdf?: boolean;
 }
 
 export interface Certification {
@@ -34,6 +45,7 @@ export interface Certification {
   issuer: string;
   date: string;
   credentialId: string;
+  hiddenInPdf?: boolean;
 }
 
 export interface Project {
@@ -41,16 +53,25 @@ export interface Project {
   name: string;
   description: string;
   link: string;
+  bullets?: BulletItem[];
+  hiddenInPdf?: boolean;
 }
 
 export const CORE_SKILL_GROUP_ID = "core";
 export const CORE_SKILL_GROUP_NAME = "Core";
 
+export interface SkillItem {
+  id: string;
+  text: string;
+  hiddenInPdf?: boolean;
+}
+
 export interface SkillGroup {
   id: string;
   group: string;
-  items: string[];
+  items: SkillItem[];
   locked?: boolean;
+  hiddenInPdf?: boolean;
 }
 
 export function makeCoreSkillGroup(): SkillGroup {
@@ -62,8 +83,26 @@ export function makeCoreSkillGroup(): SkillGroup {
   };
 }
 
-export function flattenSkillGroups(groups: SkillGroup[]): string[] {
-  return groups.flatMap((group) => group.items).filter(Boolean);
+export function makeSkillItem(text = ""): SkillItem {
+  return { id: uid(), text };
+}
+
+export function makeBulletItem(text = ""): BulletItem {
+  return { id: uid(), text };
+}
+
+export function flattenSkillGroups(
+  groups: SkillGroup[],
+  options: { includeHidden?: boolean } = {},
+): string[] {
+  const includeHidden = options.includeHidden ?? true;
+  return groups.flatMap((group) => {
+    if (!includeHidden && group.hiddenInPdf) return [];
+    return group.items
+      .filter((item) => includeHidden || !item.hiddenInPdf)
+      .map((item) => item.text)
+      .filter(Boolean);
+  });
 }
 
 export type ResumeSectionId =
@@ -105,6 +144,15 @@ export function normalizeResumeSectionOrder(value: unknown): ResumeSectionId[] {
   return result;
 }
 
+export interface ProfilePdfHidden {
+  headline?: boolean;
+  email?: boolean;
+  phone?: boolean;
+  location?: boolean;
+  summary?: boolean;
+  sections?: Partial<Record<ResumeSectionId, boolean>>;
+}
+
 export interface Profile {
   name: string;
   headline: string;
@@ -119,6 +167,7 @@ export interface Profile {
   certifications: Certification[];
   projects: Project[];
   sectionOrder: ResumeSectionId[];
+  pdfHidden?: ProfilePdfHidden;
 }
 
 export interface StoredProfile {
@@ -528,13 +577,85 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function asBoolean(value: unknown): boolean {
+  return value === true;
+}
+
+export function normalizeBulletText(text: string): string[] {
+  return cleanBulletSource(text)
+    .split(/\n/)
+    .map((line) => line.replace(/^[-•*]\s+/, "").trim())
+    .filter(Boolean);
+}
+
+function cleanBulletSource(value: string): string {
+  return (value ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\u00A0/g, " ")
+    .trim();
+}
+
+function normalizeBulletItem(value: unknown, fallbackText = ""): BulletItem | null {
+  if (typeof value === "string") {
+    const text = value.replace(/^[-•*]\s+/, "").trim();
+    return text ? { id: uid(), text } : null;
+  }
+  if (!isObject(value)) {
+    const text = fallbackText.replace(/^[-•*]\s+/, "").trim();
+    return text ? { id: uid(), text } : null;
+  }
+  const text = asText(value.text ?? value.description ?? value.value).replace(/^[-•*]\s+/, "").trim() || fallbackText;
+  if (!text) return null;
+  const hiddenInPdf = asBoolean(value.hiddenInPdf);
+  return {
+    id: asText(value.id) || uid(),
+    text,
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
+  };
+}
+
+function normalizeBulletItems(value: unknown, fallbackDescription = ""): BulletItem[] {
+  const items: BulletItem[] = [];
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const normalized = normalizeBulletItem(entry);
+      if (normalized) items.push(normalized);
+    }
+    return items;
+  }
+  if (fallbackDescription.trim()) {
+    for (const text of normalizeBulletText(fallbackDescription)) {
+      items.push({ id: uid(), text });
+    }
+  }
+  return items;
+}
+
+export function bulletItemsToDescription(items: BulletItem[] | undefined, fallback = ""): string {
+  if (items && items.length > 0) return items.map((item) => item.text).filter(Boolean).join("\n");
+  return cleanBulletSource(fallback);
+}
+
+export function visibleBulletItems(items: BulletItem[] | undefined, fallback = "", includeHidden = true): BulletItem[] {
+  const normalized = normalizeBulletItems(items, fallback);
+  return includeHidden ? normalized : normalized.filter((item) => !item.hiddenInPdf);
+}
+
 function normalizeLink(value: unknown): LinkItem {
   const item = isObject(value) ? value : {};
-  return { label: asText(item.label), url: asText(item.url) };
+  const hiddenInPdf = asBoolean(item.hiddenInPdf);
+  return {
+    label: asText(item.label),
+    url: asText(item.url),
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
+  };
 }
 
 function normalizeExperience(value: unknown): Experience {
   const item = isObject(value) ? value : {};
+  const description = asText(item.description);
+  const bullets = normalizeBulletItems(item.bullets, description);
+  const hiddenInPdf = asBoolean(item.hiddenInPdf);
   return {
     id: asText(item.id) || uid(),
     title: asText(item.title),
@@ -543,12 +664,17 @@ function normalizeExperience(value: unknown): Experience {
     startDate: asText(item.startDate),
     endDate: asText(item.endDate),
     current: item.current === true,
-    description: asText(item.description),
+    description: bulletItemsToDescription(bullets, description),
+    bullets,
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
   };
 }
 
 function normalizeEducation(value: unknown): Education {
   const item = isObject(value) ? value : {};
+  const details = asText(item.details);
+  const bullets = normalizeBulletItems(item.bullets, details);
+  const hiddenInPdf = asBoolean(item.hiddenInPdf);
   return {
     id: asText(item.id) || uid(),
     school: asText(item.school),
@@ -556,12 +682,15 @@ function normalizeEducation(value: unknown): Education {
     field: asText(item.field),
     startDate: asText(item.startDate),
     endDate: asText(item.endDate),
-    details: asText(item.details),
+    details: bulletItemsToDescription(bullets, details),
+    bullets,
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
   };
 }
 
 function normalizeCertification(value: unknown): Certification {
   const item = isObject(value) ? value : {};
+  const hiddenInPdf = asBoolean(item.hiddenInPdf);
   return {
     id: asText(item.id) || uid(),
     name: asText(item.name),
@@ -572,17 +701,44 @@ function normalizeCertification(value: unknown): Certification {
       asText(item.certificationId) ||
       asText(item.licenseNumber) ||
       asText(item.idNumber),
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
   };
 }
 
 function normalizeProject(value: unknown): Project {
   const item = isObject(value) ? value : {};
+  const description = asText(item.description);
+  const bullets = normalizeBulletItems(item.bullets, description);
+  const hiddenInPdf = asBoolean(item.hiddenInPdf);
   return {
     id: asText(item.id) || uid(),
     name: asText(item.name),
-    description: asText(item.description),
+    description: bulletItemsToDescription(bullets, description),
     link: asText(item.link),
+    bullets,
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
   };
+}
+
+function normalizeSkillItem(value: unknown): SkillItem | null {
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text ? { id: uid(), text } : null;
+  }
+  if (!isObject(value)) return null;
+  const text = asText(value.text ?? value.name ?? value.value).trim();
+  if (!text) return null;
+  const hiddenInPdf = asBoolean(value.hiddenInPdf);
+  return {
+    id: asText(value.id) || uid(),
+    text,
+    ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
+  };
+}
+
+function normalizeSkillItems(value: unknown): SkillItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(normalizeSkillItem).filter((item): item is SkillItem => Boolean(item));
 }
 
 /**
@@ -594,15 +750,16 @@ function normalizeSkillGroups(value: unknown): SkillGroup[] {
   const core = makeCoreSkillGroup();
   const groups: SkillGroup[] = [];
 
-  function addCoreItems(items: string[]) {
-    core.items.push(...items.map((item) => item.trim()).filter(Boolean));
+  function addCoreItems(items: SkillItem[]) {
+    core.items.push(...items);
   }
 
-  function addGroup(name: string, items: string[], id?: string) {
+  function addGroup(name: string, items: SkillItem[], id?: string, hiddenInPdf?: boolean) {
     const key = name.toLowerCase();
     const existing = groups.find((group) => group.group.toLowerCase() === key);
     if (existing) {
       existing.items.push(...items);
+      if (hiddenInPdf) existing.hiddenInPdf = true;
       return;
     }
     groups.push({
@@ -610,32 +767,57 @@ function normalizeSkillGroups(value: unknown): SkillGroup[] {
       group: name,
       items,
       locked: false,
+      ...(hiddenInPdf ? { hiddenInPdf: true } : {}),
     });
   }
 
   if (Array.isArray(value)) {
     for (const entry of value) {
       if (typeof entry === "string") {
-        addCoreItems([entry]);
+        const item = normalizeSkillItem(entry);
+        if (item) addCoreItems([item]);
         continue;
       }
       if (!isObject(entry)) continue;
       const name = asText(entry.group ?? entry.name).trim();
-      const items = asStringArray(entry.items).map((item) => item.trim()).filter(Boolean);
+      const items = normalizeSkillItems(entry.items);
+      const hiddenInPdf = asBoolean(entry.hiddenInPdf);
       if (!name || name.toLowerCase() === CORE_SKILL_GROUP_NAME.toLowerCase()) {
         addCoreItems(items);
+        if (hiddenInPdf) core.hiddenInPdf = true;
         continue;
       }
-      addGroup(name, items, asText(entry.id) || undefined);
+      addGroup(name, items, asText(entry.id) || undefined, hiddenInPdf);
     }
   }
 
   return [core, ...groups];
 }
 
+function normalizePdfHidden(value: unknown): ProfilePdfHidden | undefined {
+  if (!isObject(value)) return undefined;
+  const sectionsRaw = isObject(value.sections) ? value.sections : undefined;
+  const sections: Partial<Record<ResumeSectionId, boolean>> = {};
+  if (sectionsRaw) {
+    for (const id of RESUME_SECTION_IDS) {
+      if (sectionsRaw[id] === true) sections[id] = true;
+    }
+  }
+  const hidden: ProfilePdfHidden = {
+    ...(value.headline === true ? { headline: true } : {}),
+    ...(value.email === true ? { email: true } : {}),
+    ...(value.phone === true ? { phone: true } : {}),
+    ...(value.location === true ? { location: true } : {}),
+    ...(value.summary === true ? { summary: true } : {}),
+    ...(Object.keys(sections).length ? { sections } : {}),
+  };
+  return Object.keys(hidden).length ? hidden : undefined;
+}
+
 /** Ensures stored or imported profile data always has the fields the UI expects. */
 export function normalizeProfile(value: unknown): Profile {
   const input = isObject(value) ? value : {};
+  const pdfHidden = normalizePdfHidden(input.pdfHidden);
   return {
     name: asText(input.name),
     headline: asText(input.headline),
@@ -650,6 +832,7 @@ export function normalizeProfile(value: unknown): Profile {
     certifications: Array.isArray(input.certifications) ? input.certifications.map(normalizeCertification) : [],
     projects: Array.isArray(input.projects) ? input.projects.map(normalizeProject) : [],
     sectionOrder: normalizeResumeSectionOrder(input.sectionOrder),
+    ...(pdfHidden ? { pdfHidden } : {}),
   };
 }
 
