@@ -1,4 +1,5 @@
 import { buildRecommendations, dedupeListings, scoreListings } from "@/lib/titles/rank";
+import { buildCareerLeads } from "@/lib/titles/careerLeads";
 import { buildProfileSignals } from "@/lib/titles/signals";
 import {
   DEFAULT_APP_SETTINGS,
@@ -66,6 +67,7 @@ export function buildLocalTitles(
   const hasProfile = Boolean(
     profile?.name || profile?.experience.length || profile?.skills.some((group) => group.items.length),
   );
+  const careerLeads = buildCareerLeads(profile, settings);
   const status: TitleRefreshStatus = {
     lastRefreshedAt,
     nextRefreshAt: null,
@@ -88,5 +90,6 @@ export function buildLocalTitles(
     totalListings: listings.length,
     sources: [LOCAL_SOURCE],
     status,
+    careerLeads,
   };
 }

@@ -20,7 +20,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { PDF_FONT_SIZE_RANGE, PDF_MARGIN_INCHES, type JobDescription, type KeywordAnalysis, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type StoredProfile } from "@/lib/types";
+import { PDF_FONT_SIZE_RANGE, PDF_MARGIN_INCHES, type JobDescription, type KeywordAnalysis, type PdfPageMode, type Profile, type ProfileSource, type Recommendation, type ResumePreset, type StoredProfile } from "@/lib/types";
 import { exportProfilePdf, findBestOnePageFit } from "@/lib/export/pdf";
 import ProfileDocument from "./ProfileDocument";
 import ResumeEditor from "./ResumeEditor";
@@ -40,6 +40,9 @@ type Props = {
   onNavigateTitles: () => void;
   pdfPageMode: PdfPageMode;
   onPdfPageModeChange: (mode: PdfPageMode) => void;
+  resumePresets: ResumePreset[];
+  onSaveResumePreset: (name: string, profile: Profile, id?: string) => Promise<ResumePreset | null>;
+  onDeleteResumePreset: (id: string) => Promise<void>;
 };
 
 const SOURCE_LABELS: Record<ProfileSource, string> = {
@@ -53,7 +56,7 @@ function formatPdfFontSize(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
-export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onClearJobs, onSaveProfile, onAnalyzeKeywords, onAnalyze, onNavigateTitles, pdfPageMode, onPdfPageModeChange }: Props) {
+export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onClearJobs, onSaveProfile, onAnalyzeKeywords, onAnalyze, onNavigateTitles, pdfPageMode, onPdfPageModeChange, resumePresets, onSaveResumePreset, onDeleteResumePreset }: Props) {
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
   const [rawText, setRawText] = useState("");
@@ -66,6 +69,7 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
   const [analysisError, setAnalysisError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [draft, setDraft] = useProfileDraft(profiles.active);
+  const [selectedPresetId, setSelectedPresetId] = useState("");
   const [pdfExportOpen, setPdfExportOpen] = useState(false);
   const [pdfFontSize, setPdfFontSize] = useState<number>(PDF_FONT_SIZE_RANGE.default);
   const [pdfMarginInches, setPdfMarginInches] = useState<number>(PDF_MARGIN_INCHES.default);
@@ -237,6 +241,30 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
     if (resumeSource === "active") void analyze(rawText, "active");
   }
 
+  async function saveAsPreset() {
+    const name = window.prompt("Preset name (e.g. Product Manager, Backend Engineer):", selectedPresetId ? (resumePresets.find((p) => p.id === selectedPresetId)?.name ?? "") : "");
+    if (!name) return;
+    const saved = await onSaveResumePreset(name, draft, selectedPresetId || undefined);
+    if (saved) setSelectedPresetId(saved.id);
+  }
+
+  function loadPreset(id: string) {
+    setSelectedPresetId(id);
+    const preset = resumePresets.find((p) => p.id === id);
+    if (!preset) return;
+    if (!window.confirm(`Load preset "${preset.name}" into the editor? Unsaved editor changes will be replaced.`)) return;
+    setDraft(preset.profile);
+  }
+
+  async function deletePreset() {
+    if (!selectedPresetId) return;
+    const preset = resumePresets.find((p) => p.id === selectedPresetId);
+    if (!preset) return;
+    if (!window.confirm(`Delete preset "${preset.name}"?`)) return;
+    await onDeleteResumePreset(selectedPresetId);
+    setSelectedPresetId("");
+  }
+
   async function exportResume(fontSize: number, marginInches: number) {
     setExportingPdf(true);
     try {
@@ -402,6 +430,30 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="input w-auto max-w-[220px] py-2 text-xs"
+              value={selectedPresetId}
+              onChange={(e) => {
+                const id = e.target.value;
+                if (!id) { setSelectedPresetId(""); return; }
+                loadPreset(id);
+              }}
+              title="Load a saved resume preset"
+            >
+              <option value="">Resume presets…</option>
+              {resumePresets.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <button className="btn-ghost text-xs" onClick={() => void saveAsPreset()} disabled={busy === "preset"} title="Save current editor as a named preset">
+              {busy === "preset" ? <Loader2 className="h-4 w-4 animate-spin" /> : <BookmarkPlus className="h-4 w-4" />}
+              Save preset
+            </button>
+            {selectedPresetId && (
+              <button className="btn-ghost text-xs text-rose-300/80 hover:text-rose-300" onClick={() => void deletePreset()} disabled={busy === "preset"} title="Delete selected preset">
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
             <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.02] p-1" role="group" aria-label="PDF length">
               <button
                 type="button"

@@ -4,10 +4,12 @@ import type {
   JobDescription,
   KeywordAnalysis,
   LinkedInExportSnapshot,
+  Note,
   Profile,
   ProfileImportPreview,
   ProfileLinksSettings,
   ProfileSource,
+  ResumePreset,
   StoredProfile,
   TitlesPayload,
 } from "@/lib/types";
@@ -19,6 +21,8 @@ export type AppSnapshot = {
   settings: AppSettings;
   titles: TitlesPayload;
   linkedin: LinkedInExportSnapshot | null;
+  resumePresets: ResumePreset[];
+  notes: Note[];
 };
 
 export interface AppStore {
@@ -39,6 +43,12 @@ export interface AppStore {
   analyzeKeywords(rawText: string, source: ProfileSource): Promise<KeywordAnalysis>;
   saveSettings(next: AppSettings): Promise<AppSettings>;
   saveProfileLinks(links: Partial<ProfileLinksSettings>): Promise<AppSettings>;
+  listResumePresets(): Promise<ResumePreset[]>;
+  saveResumePreset(name: string, profile: Profile, id?: string): Promise<ResumePreset>;
+  deleteResumePreset(id: string): Promise<void>;
+  listNotes(): Promise<Note[]>;
+  saveNote(note: { id?: string; title: string; content: string }): Promise<Note>;
+  deleteNote(id: string): Promise<void>;
   exportBackup?(): Promise<string> | string;
   importBackup?(json: string): Promise<void>;
   clearLocalData?(): Promise<void>;

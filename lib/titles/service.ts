@@ -10,8 +10,9 @@ import {
 import { fetchListingsFromSources } from "@/lib/jobs/sources";
 import { buildSourceInfos, isSourceConfigured } from "@/lib/jobs/sourceInfo";
 import { emptyProfile, flattenSkillGroups } from "@/lib/types";
-import type { AppSettings, JobListing, TitleRefreshStatus, TitlesPayload } from "@/lib/types";
+import type { AppSettings, JobListing, Profile, TitleRefreshStatus, TitlesPayload } from "@/lib/types";
 import { buildRecommendations, dedupeListings, scoreListings } from "./rank";
+import { buildCareerLeads } from "./careerLeads";
 import { buildProfileSignals, type ProfileSignals } from "./signals";
 
 const CACHE_MS = 24 * 60 * 60 * 1000;
@@ -80,6 +81,7 @@ async function buildPayload(
   settings: AppSettings,
   stored: TitleRefreshStatus,
   fingerprint: string,
+  profile: Profile | null = null,
 ): Promise<TitlesPayload> {
   return {
     generatedAt: new Date().toISOString(),
@@ -88,6 +90,7 @@ async function buildPayload(
     totalListings: listings.length,
     sources: buildSourceInfos(settings.jobDiscovery),
     status: await enrichStatus(stored, settings, fingerprint, listings.length),
+    careerLeads: buildCareerLeads(profile, settings),
   };
 }
 
@@ -97,7 +100,7 @@ export async function getTitlesPayload(): Promise<TitlesPayload> {
   const signals = buildProfileSignals(profile ?? emptyProfile(), settings.targetRole, settings.jobDiscovery.searchKeywords);
   const fingerprint = createFingerprint(signals, settings);
   const stored = await getTitleRefreshState();
-  return buildPayload(await listScrapedJobs(), settings, stored, fingerprint);
+  return buildPayload(await listScrapedJobs(), settings, stored, fingerprint, profile);
 }
 
 async function runRefresh(): Promise<TitlesPayload> {
@@ -116,7 +119,7 @@ async function runRefresh(): Promise<TitlesPayload> {
       sourceStatuses: [],
     };
     await saveTitleRefreshState(state);
-    return buildPayload(await listScrapedJobs(), settings, state, createFingerprint(emptySignals, settings));
+    return buildPayload(await listScrapedJobs(), settings, state, createFingerprint(emptySignals, settings), profile);
   }
 
   const signals = buildProfileSignals(profile, settings.targetRole, settings.jobDiscovery.searchKeywords);
@@ -131,7 +134,23 @@ async function runRefresh(): Promise<TitlesPayload> {
       sourceStatuses: [],
     };
     await saveTitleRefreshState(state);
-    return buildPayload(await listScrapedJobs(), settings, state, fingerprint);
+    return buildPayload(await listScrapedJobs(), settings, state, fingerprint, profile);
+  }
+
+  if (settings.jobDiscovery.jobBoardSearchEnabled === false) {
+    const state: TitleRefreshStatus = {
+      ...previous,
+      lastRefreshedAt: previous.lastRefreshedAt ?? null,
+      nextRefreshAt: null,
+      stale: false,
+      staleReason: "",
+      state: "ok",
+      message: "Job board searching is off. Showing resume-based career leads only (no feeds fetched).",
+      profileFingerprint: fingerprint,
+      sourceStatuses: [],
+    };
+    await saveTitleRefreshState(state);
+    return buildPayload(await listScrapedJobs(), settings, state, fingerprint, profile);
   }
 
   const keywords = signals.terms.slice(0, 12).map((term) => term.term);
@@ -150,7 +169,7 @@ async function runRefresh(): Promise<TitlesPayload> {
       sourceStatuses: [],
     };
     await saveTitleRefreshState(state);
-    return buildPayload(await listScrapedJobs(), settings, state, fingerprint);
+    return buildPayload(await listScrapedJobs(), settings, state, fingerprint, profile);
   }
 
   const fetched = await fetchListingsFromSources(settings.jobDiscovery, keywords);
@@ -181,7 +200,7 @@ async function runRefresh(): Promise<TitlesPayload> {
   };
   await saveTitleRefreshState(state);
 
-  return buildPayload(listings, settings, state, fingerprint);
+  return buildPayload(listings, settings, state, fingerprint, profile);
 }
 
 export function refreshTitles(): Promise<TitlesPayload> {

@@ -38,6 +38,8 @@ type Props = {
   onNavigateProfile: () => void;
   onNavigateJobs?: () => void;
   staticMode?: boolean;
+  jobBoardSearchEnabled: boolean;
+  onToggleJobBoardSearch: (enabled: boolean) => Promise<void> | void;
 };
 
 function formatDate(value: string | null): string {
@@ -69,6 +71,8 @@ export default function TitleRecommendations({
   onNavigateProfile,
   onNavigateJobs,
   staticMode = false,
+  jobBoardSearchEnabled,
+  onToggleJobBoardSearch,
 }: Props) {
   const profileReady = Boolean(
     profiles.active?.profile?.name ||
@@ -102,9 +106,22 @@ export default function TitleRecommendations({
         title="Find titles worth searching for."
         description={staticMode
           ? "This browser-only build never contacts a job feed. Save job descriptions and rebuild suggestions from their titles plus your working profile."
-          : "Compare your working resume against current public job feeds and see the roles that repeat most often for your background. Nothing from your profile text is sent to the keyless feeds."}
+          : jobBoardSearchEnabled
+            ? "Compare your working resume against current public job feeds and see the roles that repeat most often for your background. Nothing from your profile text is sent to the keyless feeds."
+            : "Job board searching is off. Career leads below are generated locally from your working resume (no probing, no fetching)."}
         action={
           <div className="flex flex-wrap gap-2">
+            {!staticMode && (
+              <label className="btn-ghost cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-sky-400"
+                  checked={jobBoardSearchEnabled}
+                  onChange={(e) => void onToggleJobBoardSearch(e.target.checked)}
+                />
+                Job board searching
+              </label>
+            )}
             <button
               className="btn-ghost text-xs"
               disabled={clearing || !data?.totalListings}
@@ -119,12 +136,12 @@ export default function TitleRecommendations({
             </button>
             <button
               className="btn-primary text-xs"
-              disabled={refreshing || !profileReady || (!staticMode && usableSources.length === 0)}
+              disabled={refreshing || !profileReady || (!staticMode && jobBoardSearchEnabled && usableSources.length === 0)}
               onClick={() => void onRefresh()}
-              title={!profileReady ? "Import a resume first" : !staticMode && usableSources.length === 0 ? "Enable a source in Settings" : staticMode ? "Rebuild from saved jobs" : "Fetch current listings"}
+              title={!profileReady ? "Import a resume first" : !staticMode && jobBoardSearchEnabled && usableSources.length === 0 ? "Enable a source in Settings" : staticMode ? "Rebuild from saved jobs" : jobBoardSearchEnabled ? "Fetch current listings" : "Refresh local career leads"}
             >
               {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              {refreshing ? "Rebuilding…" : staticMode ? "Rebuild suggestions" : "Refresh titles"}
+              {refreshing ? "Rebuilding…" : staticMode ? "Rebuild suggestions" : jobBoardSearchEnabled ? "Refresh titles" : "Refresh leads"}
             </button>
           </div>
         }
@@ -299,6 +316,8 @@ export default function TitleRecommendations({
             )}
           </Card>
 
+          <CareerLeadsCard leads={data.careerLeads ?? []} onNavigateSettings={onNavigateSettings} onNavigateProfile={onNavigateProfile} />
+
           {staticMode ? (
             <Card className="mt-5 p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -356,12 +375,12 @@ export default function TitleRecommendations({
                 action={<button className="btn-primary text-xs" onClick={onNavigateProfile}>Open Profile</button>}
               />
             </div>
-          ) : !staticMode && usableSources.length === 0 ? (
+          ) : !staticMode && jobBoardSearchEnabled && usableSources.length === 0 ? (
             <div className="mt-6">
               <EmptyState
                 icon={<KeyRound className="h-6 w-6" />}
                 title="No job sources ready"
-                description="Enable a public feed or add an API key in Settings, then refresh. Greenhouse and Lever also need at least one company board token."
+                description="Enable a public feed or add an API key in Settings, then refresh. Greenhouse and Lever also need at least one company board token. Or turn off job board searching to use resume-based career leads only."
                 action={<button className="btn-primary text-xs" onClick={onNavigateSettings}>Open Settings</button>}
               />
             </div>
@@ -484,6 +503,47 @@ function RecommendationCard({ item, rank, data, staticMode = false }: { item: Ti
           );
         })}
       </div>
+    </Card>
+  );
+}
+
+function CareerLeadsCard({ leads, onNavigateSettings, onNavigateProfile }: { leads: import("@/lib/types").CareerLead[]; onNavigateSettings: () => void; onNavigateProfile: () => void }) {
+  return (
+    <Card className="mt-5 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Compass className="h-4 w-4 text-accent-400" /> Career leads (from your resume)
+        </h2>
+        <div className="flex gap-2">
+          <button className="btn-ghost px-3 py-1.5 text-[11px]" onClick={onNavigateProfile}>Edit resume</button>
+          <button className="btn-ghost px-3 py-1.5 text-[11px]" onClick={onNavigateSettings}>Target companies</button>
+        </div>
+      </div>
+      <p className="muted mt-2 text-xs">
+        Generated locally from your working resume and saved target companies. Links are for you to open; the app does not fetch or probe these sites.
+      </p>
+      {leads.length === 0 ? (
+        <p className="mt-4 text-xs text-slate-500">No leads yet. Add a target role, skills, experience, or target company URLs in Settings.</p>
+      ) : (
+        <div className="mt-4 grid gap-2 md:grid-cols-2">
+          {leads.map((lead) => (
+            <a
+              key={lead.id}
+              href={lead.url}
+              target="_blank"
+              rel="noreferrer"
+              className="group flex min-w-0 items-start justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3 transition hover:border-accent-500/25 hover:bg-accent-500/[0.04]"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-slate-200 group-hover:text-white">{lead.company}</p>
+                <p className="mt-1 truncate text-[11px] text-slate-400">{lead.title}</p>
+                <p className="mt-1 text-[10px] leading-relaxed text-slate-500">{lead.reason}</p>
+              </div>
+              <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-600 group-hover:text-accent-400" />
+            </a>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

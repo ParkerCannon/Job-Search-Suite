@@ -364,6 +364,12 @@ export type JobSourceId =
   | "adzuna"
   | "usajobs";
 
+export interface CareerTarget {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface JobDiscoverySettings {
   enabledSources: JobSourceId[];
   greenhouseBoards: string[];
@@ -375,6 +381,8 @@ export interface JobDiscoverySettings {
   adzunaApiKey: string;
   adzunaCountry: string;
   usajobsApiKey: string;
+  jobBoardSearchEnabled: boolean;
+  careerTargets: CareerTarget[];
 }
 
 export const DEFAULT_JOB_DISCOVERY_SETTINGS: JobDiscoverySettings = {
@@ -388,6 +396,8 @@ export const DEFAULT_JOB_DISCOVERY_SETTINGS: JobDiscoverySettings = {
   adzunaApiKey: "",
   adzunaCountry: "us",
   usajobsApiKey: "",
+  jobBoardSearchEnabled: true,
+  careerTargets: [],
 };
 
 export interface ProfileLinksSettings {
@@ -556,6 +566,16 @@ export interface TitleRefreshStatus {
   sourceStatuses: SourceStatus[];
 }
 
+export interface CareerLead {
+  id: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  reason: string;
+  matchedTerms: string[];
+}
+
 export interface TitlesPayload {
   generatedAt: string;
   recommendations: TitleRecommendation[];
@@ -563,6 +583,24 @@ export interface TitlesPayload {
   totalListings: number;
   sources: JobSourceInfo[];
   status: TitleRefreshStatus;
+  careerLeads: CareerLead[];
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  filePath?: string;
+}
+
+export interface ResumePreset {
+  id: string;
+  name: string;
+  profile: Profile;
+  createdAt: string;
+  updatedAt: string;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -468,6 +468,18 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
             : <>Enable public feeds, then use the <span className="text-slate-200">Job titles</span> tab to refresh. Fetches are manual and cached for 24 hours. Only compact listing metadata is stored.</>}
         </p>
 
+        {!staticMode && (
+          <label className="mt-4 flex items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={discovery.jobBoardSearchEnabled !== false}
+              onChange={(e) => setDiscovery({ jobBoardSearchEnabled: e.target.checked })}
+              className="h-4 w-4 accent-sky-400"
+            />
+            Enable job board searching (public feeds). Turn off to use resume-based career leads only.
+          </label>
+        )}
+
         <div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {JOB_SOURCE_IDS.map((id) => {
             const meta = JOB_SOURCE_META[id];
@@ -559,6 +571,29 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
         <div className="mt-5 max-w-xl">
           <label className="label">USAJOBS API key</label>
           <input type="password" className="input" value={discovery.usajobsApiKey} onChange={(e) => setDiscovery({ usajobsApiKey: e.target.value })} placeholder="optional" />
+        </div>
+
+        <div className="mt-5">
+          <label className="label">Target company career links (optional)</label>
+          <textarea
+            className="input min-h-[110px] font-mono text-xs leading-5"
+            value={(discovery.careerTargets ?? []).map((t) => (t.name ? `${t.name} | ${t.url}` : t.url)).join("\n")}
+            onChange={(e) => {
+              const targets = e.target.value
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map((line, i) => {
+                  const [name, ...rest] = line.includes("|") ? line.split("|") : ["", line];
+                  const url = rest.join("|").trim() || name.trim();
+                  const company = rest.length ? name.trim() : "";
+                  return { id: `t-${i}-${url}`, name: company, url };
+                });
+              setDiscovery({ careerTargets: targets });
+            }}
+            placeholder={"Acme Corp | https://acme.com/careers\nhttps://boards.greenhouse.io/example"}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">One per line: <span className="text-slate-400">Company Name | https://...</span>. Saved locally and shown as redirect links in Job titles. The app does not fetch or probe these URLs.</p>
         </div>
 
         <div className="mt-5 flex gap-3 rounded-xl border border-mint-500/20 bg-mint-500/[0.05] p-3.5">

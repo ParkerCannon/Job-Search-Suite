@@ -18,10 +18,12 @@ import {
   type JobDescription,
   type KeywordAnalysis,
   type LinkedInExportSnapshot,
+  type Note,
   type Profile,
   type ProfileImportPreview,
   type ProfileLinksSettings,
   type ProfileSource,
+  type ResumePreset,
   type StoredProfile,
 } from "@/lib/types";
 import type { AppSnapshot, AppStore } from "./contract";
@@ -35,6 +37,8 @@ type LocalState = {
   analyses: AtsAnalysisRecord[];
   settings: AppSettings;
   titleRefreshedAt: string | null;
+  resumePresets: ResumePreset[];
+  notes: Note[];
 };
 
 type RuntimeSecrets = {
@@ -58,6 +62,8 @@ function emptyState(): LocalState {
     analyses: [],
     settings: DEFAULT_APP_SETTINGS,
     titleRefreshedAt: null,
+    resumePresets: [],
+    notes: [],
   };
 }
 
@@ -163,12 +169,33 @@ function normalizeState(value: unknown): LocalState {
       createdAt: asText(record.createdAt) || new Date().toISOString(),
     }))
     .filter((record) => record.jobId && record.result);
+  const resumePresets = (Array.isArray(input.resumePresets) ? input.resumePresets : [])
+    .filter(isRecord)
+    .map((p) => ({
+      id: asText(p.id) || uid(),
+      name: asText(p.name) || "Untitled preset",
+      profile: normalizeProfile(p.profile),
+      createdAt: asText(p.createdAt) || new Date().toISOString(),
+      updatedAt: asText(p.updatedAt) || new Date().toISOString(),
+    }));
+  const notes = (Array.isArray(input.notes) ? input.notes : [])
+    .filter(isRecord)
+    .map((n) => ({
+      id: asText(n.id) || uid(),
+      title: asText(n.title) || "Untitled note",
+      content: asText(n.content),
+      createdAt: asText(n.createdAt) || new Date().toISOString(),
+      updatedAt: asText(n.updatedAt) || new Date().toISOString(),
+      filePath: asText(n.filePath) || undefined,
+    }));
   return {
     profiles,
     jobs,
     analyses,
     settings: withoutSecrets(readSettings(input.settings)),
     titleRefreshedAt: typeof input.titleRefreshedAt === "string" ? input.titleRefreshedAt : null,
+    resumePresets,
+    notes,
   };
 }
 
@@ -229,6 +256,8 @@ class LocalStore implements AppStore {
       settings: this.settings(),
       titles: this.titles(),
       linkedin,
+      resumePresets: state.resumePresets,
+      notes: state.notes,
     };
   }
 
@@ -422,6 +451,59 @@ class LocalStore implements AppStore {
     );
     this.persist();
     return this.settings();
+  }
+
+  async listResumePresets(): Promise<ResumePreset[]> {
+    return this.load().resumePresets;
+  }
+
+  async saveResumePreset(name: string, profile: Profile, id?: string): Promise<ResumePreset> {
+    const state = this.load();
+    const now = new Date().toISOString();
+    const existing = id ? state.resumePresets.find((p) => p.id === id) : undefined;
+    const preset: ResumePreset = {
+      id: existing?.id ?? id ?? uid(),
+      name: name.trim() || "Untitled preset",
+      profile: normalizeProfile(profile),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    state.resumePresets = [preset, ...state.resumePresets.filter((p) => p.id !== preset.id)];
+    this.persist();
+    return preset;
+  }
+
+  async deleteResumePreset(id: string): Promise<void> {
+    const state = this.load();
+    state.resumePresets = state.resumePresets.filter((p) => p.id !== id);
+    this.persist();
+  }
+
+  async listNotes(): Promise<Note[]> {
+    return this.load().notes;
+  }
+
+  async saveNote(note: { id?: string; title: string; content: string }): Promise<Note> {
+    const state = this.load();
+    const now = new Date().toISOString();
+    const existing = note.id ? state.notes.find((n) => n.id === note.id) : undefined;
+    const saved: Note = {
+      id: existing?.id ?? note.id ?? uid(),
+      title: (note.title || "Untitled note").trim() || "Untitled note",
+      content: note.content ?? "",
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      filePath: existing?.filePath,
+    };
+    state.notes = [saved, ...state.notes.filter((n) => n.id !== saved.id)];
+    this.persist();
+    return saved;
+  }
+
+  async deleteNote(id: string): Promise<void> {
+    const state = this.load();
+    state.notes = state.notes.filter((n) => n.id !== id);
+    this.persist();
   }
 
   async exportBackup(): Promise<string> {

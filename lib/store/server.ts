@@ -4,10 +4,12 @@ import type {
   JobDescription,
   KeywordAnalysis,
   LinkedInExportSnapshot,
+  Note,
   Profile,
   ProfileImportPreview,
   ProfileLinksSettings,
   ProfileSource,
+  ResumePreset,
   TitlesPayload,
 } from "@/lib/types";
 import type { AppSnapshot, AppStore } from "./contract";
@@ -23,13 +25,15 @@ export const serverStore: AppStore = {
   mode: "server",
 
   async loadAll(): Promise<AppSnapshot> {
-    const [profiles, jobs, analyses, settings, titles, linkedin] = await Promise.all([
+    const [profiles, jobs, analyses, settings, titles, linkedin, presets, notes] = await Promise.all([
       fetch("/api/profile").then((r) => r.json()),
       fetch("/api/jobs").then((r) => r.json()),
       fetch("/api/analyses").then((r) => r.json()),
       fetch("/api/settings").then((r) => r.json()),
       fetch("/api/titles").then((r) => r.json()),
       fetch("/api/linkedin").then((r) => r.json()),
+      fetch("/api/resume-presets").then((r) => r.json()).catch(() => ({ presets: [] })),
+      fetch("/api/notes").then((r) => r.json()).catch(() => ({ notes: [] })),
     ]);
     return {
       profiles,
@@ -38,6 +42,8 @@ export const serverStore: AppStore = {
       settings: settings.settings,
       titles: titles as TitlesPayload,
       linkedin: (linkedin.linkedin as LinkedInExportSnapshot | null) ?? null,
+      resumePresets: (presets.presets as ResumePreset[]) ?? [],
+      notes: (notes.notes as Note[]) ?? [],
     };
   },
 
@@ -154,5 +160,45 @@ export const serverStore: AppStore = {
       }),
     );
     return data.settings;
+  },
+
+  async listResumePresets(): Promise<ResumePreset[]> {
+    const data = await readJson<{ presets: ResumePreset[] }>(fetch("/api/resume-presets"));
+    return data.presets ?? [];
+  },
+
+  async saveResumePreset(name: string, profile: Profile, id?: string): Promise<ResumePreset> {
+    const data = await readJson<{ preset: ResumePreset }>(
+      fetch("/api/resume-presets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, name, profile }),
+      }),
+    );
+    return data.preset;
+  },
+
+  async deleteResumePreset(id: string): Promise<void> {
+    await readJson<{ ok: boolean }>(fetch(`/api/resume-presets/${id}`, { method: "DELETE" }));
+  },
+
+  async listNotes(): Promise<Note[]> {
+    const data = await readJson<{ notes: Note[] }>(fetch("/api/notes"));
+    return data.notes ?? [];
+  },
+
+  async saveNote(note: { id?: string; title: string; content: string }): Promise<Note> {
+    const data = await readJson<{ note: Note }>(
+      fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(note),
+      }),
+    );
+    return data.note;
+  },
+
+  async deleteNote(id: string): Promise<void> {
+    await readJson<{ ok: boolean }>(fetch(`/api/notes/${id}`, { method: "DELETE" }));
   },
 };

@@ -12,8 +12,10 @@ import type {
   JobDescription,
   JobListing,
   LinkedInExportSnapshot,
+  Note,
   Profile,
   ProfileSource,
+  ResumePreset,
   StoredProfile,
   TitleRefreshStatus,
 } from "./types";
@@ -77,6 +79,21 @@ const SCHEMA = `
     id TEXT PRIMARY KEY,
     payload TEXT NOT NULL,
     imported_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS resume_presets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    file_path TEXT NOT NULL DEFAULT ''
   );
 `;
 
@@ -510,4 +527,94 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
     JSON.stringify(normalized),
   ]);
   return normalized;
+}
+
+export async function listResumePresets(): Promise<ResumePreset[]> {
+  const db = await getDb();
+  return allRows(db, "SELECT * FROM resume_presets ORDER BY updated_at DESC").map((row) => ({
+    id: text(row.id),
+    name: text(row.name, "Untitled preset"),
+    profile: normalizeProfile(parseJson<Profile>(text(row.profile, "{}"), emptyProfile())),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+  }));
+}
+
+export async function saveResumePreset(id: string | null, name: string, profile: Profile): Promise<ResumePreset> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const existing = id ? oneRow(db, "SELECT * FROM resume_presets WHERE id = ?", [id]) : undefined;
+  const record: ResumePreset = {
+    id: existing ? text(existing.id) : (id || randomUUID()),
+    name: name.trim() || "Untitled preset",
+    profile: normalizeProfile(profile),
+    createdAt: existing ? text(existing.created_at, now) : now,
+    updatedAt: now,
+  };
+  runSql(
+    db,
+    `INSERT INTO resume_presets (id, name, profile, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name=excluded.name, profile=excluded.profile, updated_at=excluded.updated_at`,
+    [record.id, record.name, JSON.stringify(record.profile), record.createdAt, record.updatedAt],
+  );
+  return record;
+}
+
+export async function deleteResumePreset(id: string): Promise<void> {
+  const db = await getDb();
+  runSql(db, "DELETE FROM resume_presets WHERE id = ?", [id]);
+}
+
+export async function listNotes(): Promise<Note[]> {
+  const db = await getDb();
+  return allRows(db, "SELECT * FROM notes ORDER BY updated_at DESC").map((row) => ({
+    id: text(row.id),
+    title: text(row.title, "Untitled note"),
+    content: text(row.content),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+    filePath: text(row.file_path) || undefined,
+  }));
+}
+
+export async function getNote(id: string): Promise<Note | null> {
+  const db = await getDb();
+  const row = oneRow(db, "SELECT * FROM notes WHERE id = ?", [id]);
+  if (!row) return null;
+  return {
+    id: text(row.id),
+    title: text(row.title, "Untitled note"),
+    content: text(row.content),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+    filePath: text(row.file_path) || undefined,
+  };
+}
+
+export async function saveNote(note: { id?: string; title: string; content: string; filePath?: string }): Promise<Note> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const existing = note.id ? oneRow(db, "SELECT * FROM notes WHERE id = ?", [note.id]) : undefined;
+  const record: Note = {
+    id: existing ? text(existing.id) : (note.id || randomUUID()),
+    title: (note.title || "Untitled note").trim() || "Untitled note",
+    content: note.content ?? "",
+    createdAt: existing ? text(existing.created_at, now) : now,
+    updatedAt: now,
+    filePath: note.filePath ?? (existing ? text(existing.file_path) || undefined : undefined),
+  };
+  runSql(
+    db,
+    `INSERT INTO notes (id, title, content, created_at, updated_at, file_path)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, updated_at=excluded.updated_at, file_path=excluded.file_path`,
+    [record.id, record.title, record.content, record.createdAt, record.updatedAt, record.filePath ?? ""],
+  );
+  return record;
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  const db = await getDb();
+  runSql(db, "DELETE FROM notes WHERE id = ?", [id]);
 }

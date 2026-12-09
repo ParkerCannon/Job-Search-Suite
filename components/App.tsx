@@ -18,10 +18,12 @@ import type {
   JobDescription,
   KeywordAnalysis,
   LinkedInExportSnapshot,
+  Note,
   Profile,
   ProfileImportPreview,
   ProfileLinksSettings,
   ProfileSource,
+  ResumePreset,
   StoredProfile,
   TitlesPayload,
 } from "@/lib/types";
@@ -53,6 +55,8 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [titles, setTitles] = useState<TitlesPayload | null>(null);
   const [linkedin, setLinkedin] = useState<LinkedInExportSnapshot | null>(null);
+  const [resumePresets, setResumePresets] = useState<ResumePreset[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -76,6 +80,8 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
       setSettings(snapshot.settings);
       setTitles(snapshot.titles);
       setLinkedin(snapshot.linkedin);
+      setResumePresets(snapshot.resumePresets ?? []);
+      setNotes(snapshot.notes ?? []);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not load local data.", true);
     } finally {
@@ -277,6 +283,61 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
     [store],
   );
 
+  async function saveResumePreset(name: string, profile: Profile, id?: string) {
+    setBusy("preset");
+    try {
+      const saved = await store.saveResumePreset(name, profile, id);
+      setResumePresets((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+      notify("Resume preset saved.");
+      return saved;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save preset.", true);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deleteResumePreset(id: string) {
+    setBusy("preset");
+    try {
+      await store.deleteResumePreset(id);
+      setResumePresets((prev) => prev.filter((p) => p.id !== id));
+      notify("Resume preset deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete preset.", true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveNote(note: { id?: string; title: string; content: string }) {
+    setBusy("note");
+    try {
+      const saved = await store.saveNote(note);
+      setNotes((prev) => [saved, ...prev.filter((n) => n.id !== saved.id)]);
+      return saved;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save note.", true);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deleteNote(id: string) {
+    setBusy("note");
+    try {
+      await store.deleteNote(id);
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      notify("Note deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete note.", true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function requestUpdate(): Promise<{ output: string; changed: boolean }> {
     const response = await fetch("/api/update", { method: "POST" });
     const data = await response.json();
@@ -402,6 +463,9 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onNavigateTitles={() => setSection("titles")}
                   pdfPageMode={settings.pdfPageMode}
                   onPdfPageModeChange={(mode) => void saveAppSettings({ ...settings, pdfPageMode: mode })}
+                  resumePresets={resumePresets}
+                  onSaveResumePreset={saveResumePreset}
+                  onDeleteResumePreset={deleteResumePreset}
                 />
               )}
               {section === "titles" && settings && (
@@ -415,6 +479,12 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onNavigateProfile={() => setSection("profile")}
                   onNavigateJobs={() => setSection("jobs")}
                   staticMode={store.mode === "local"}
+                  jobBoardSearchEnabled={settings.jobDiscovery.jobBoardSearchEnabled !== false}
+                  onToggleJobBoardSearch={async (enabled) => {
+                    const next = { ...settings, jobDiscovery: { ...settings.jobDiscovery, jobBoardSearchEnabled: enabled } };
+                    const ok = await saveAppSettings(next);
+                    if (ok) await refreshTitles();
+                  }}
                 />
               )}
               {section === "ats" && (
@@ -433,6 +503,9 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onImportProfile={async (files, text) => { await importProfile(files, text); }}
                   onClearLinkedIn={clearLinkedInExport}
                   onApplyIntent={applyIntent}
+                  notes={notes}
+                  onSaveNote={saveNote}
+                  onDeleteNote={deleteNote}
                 />
               )}
               {section === "settings" && (

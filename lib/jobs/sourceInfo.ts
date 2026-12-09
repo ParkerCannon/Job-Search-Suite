@@ -75,6 +75,21 @@ const stringList = (value: unknown, limit = 30): string[] =>
         .slice(0, limit)
     : [];
 
+function normalizeCareerTargets(value: unknown): { id: string; name: string; url: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      let url = typeof row.url === "string" ? row.url.trim() : "";
+      if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+      const id = typeof row.id === "string" && row.id.trim() ? row.id.trim() : `${name}|${url}`;
+      return name || url ? { id, name, url } : null;
+    })
+    .filter((item): item is { id: string; name: string; url: string } => Boolean(item))
+    .slice(0, 100);
+}
+
 export function normalizeJobDiscoverySettings(value: unknown): JobDiscoverySettings {
   const source = (value ?? {}) as Partial<JobDiscoverySettings>;
   const enabledSources = stringList(source.enabledSources).filter((id): id is JobSourceId =>
@@ -98,6 +113,8 @@ export function normalizeJobDiscoverySettings(value: unknown): JobDiscoverySetti
     adzunaApiKey: typeof source.adzunaApiKey === "string" ? source.adzunaApiKey.trim() : "",
     adzunaCountry: /^[a-z]{2}$/.test(country) ? country : DEFAULT_JOB_DISCOVERY_SETTINGS.adzunaCountry,
     usajobsApiKey: typeof source.usajobsApiKey === "string" ? source.usajobsApiKey.trim() : "",
+    jobBoardSearchEnabled: typeof source.jobBoardSearchEnabled === "boolean" ? source.jobBoardSearchEnabled : DEFAULT_JOB_DISCOVERY_SETTINGS.jobBoardSearchEnabled,
+    careerTargets: normalizeCareerTargets((source as Record<string, unknown>).careerTargets),
   };
 }
 
