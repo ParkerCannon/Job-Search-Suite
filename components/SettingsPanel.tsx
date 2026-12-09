@@ -69,6 +69,21 @@ const parseList = (value: string): string[] =>
     .map((item) => item.trim())
     .filter(Boolean);
 
+const formatCareerTargets = (targets: { name: string; url: string }[] = []): string =>
+  targets.map((t) => (t.name ? `${t.name} | ${t.url}` : t.url)).join("\n");
+
+const parseCareerTargets = (value: string): { id: string; name: string; url: string }[] =>
+  value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, i) => {
+      const [name, ...rest] = line.includes("|") ? line.split("|") : ["", line];
+      const url = rest.join("|").trim() || name.trim();
+      const company = rest.length ? name.trim() : "";
+      return { id: `t-${i}-${url}`, name: company, url };
+    });
+
 export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLinks, staticMode = false, onExportBackup, onImportBackup, onClearLocalData, onUpdate }: Props) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -89,6 +104,7 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
   const saveLinksRef = useRef(onSaveProfileLinks);
   const total = Object.values(draft.weights).reduce((a, b) => a + b, 0);
   const discovery = draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS;
+  const [careerTargetsText, setCareerTargetsText] = useState(formatCareerTargets(discovery.careerTargets ?? []));
 
   useEffect(() => {
     saveLinksRef.current = onSaveProfileLinks;
@@ -203,10 +219,12 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
       linkTimerRef.current = null;
     }
     const normalizedLinks = normalizeProfileLinks(linksRef.current);
-    const next = { ...draft, profileLinks: normalizedLinks };
+    const parsedCareerTargets = parseCareerTargets(careerTargetsText);
+    const next = { ...draft, profileLinks: normalizedLinks, jobDiscovery: { ...(draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS), careerTargets: parsedCareerTargets } };
     linksRef.current = normalizedLinks;
     pendingLinksRef.current = null;
     setDraft(next);
+    setCareerTargetsText(formatCareerTargets(parsedCareerTargets));
     await saveChainRef.current.catch(() => {});
     const saved = await onSave(next);
     if (saved === false) {
@@ -577,20 +595,9 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
           <label className="label">Target company career links (optional)</label>
           <textarea
             className="input min-h-[110px] font-mono text-xs leading-5"
-            value={(discovery.careerTargets ?? []).map((t) => (t.name ? `${t.name} | ${t.url}` : t.url)).join("\n")}
-            onChange={(e) => {
-              const targets = e.target.value
-                .split(/\r?\n/)
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .map((line, i) => {
-                  const [name, ...rest] = line.includes("|") ? line.split("|") : ["", line];
-                  const url = rest.join("|").trim() || name.trim();
-                  const company = rest.length ? name.trim() : "";
-                  return { id: `t-${i}-${url}`, name: company, url };
-                });
-              setDiscovery({ careerTargets: targets });
-            }}
+            value={careerTargetsText}
+            onChange={(e) => setCareerTargetsText(e.target.value)}
+            onBlur={() => setDiscovery({ careerTargets: parseCareerTargets(careerTargetsText) })}
             placeholder={"Acme Corp | https://acme.com/careers\nhttps://boards.greenhouse.io/example"}
           />
           <p className="mt-1 text-[11px] text-slate-500">One per line: <span className="text-slate-400">Company Name | https://...</span>. Saved locally and shown as redirect links in Job titles. The app does not fetch or probe these URLs.</p>

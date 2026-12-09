@@ -22,13 +22,11 @@ import type {
   AtsResult,
   JobDescription,
   LinkedInExportSnapshot,
-  Note,
   ProfileSource,
   StoredProfile,
 } from "@/lib/types";
 import { Card, EmptyState, SectionHeader } from "./ui";
 import LinkedInDashboard from "./LinkedInDashboard";
-import NotesPanel from "./NotesPanel";
 
 type Props = {
   jobs: JobDescription[];
@@ -45,9 +43,6 @@ type Props = {
   onImportProfile: (files: File[], text: string) => Promise<void>;
   onClearLinkedIn: () => Promise<void>;
   onApplyIntent: (settings: AppSettings) => Promise<void>;
-  notes: Note[];
-  onSaveNote: (note: { id?: string; title: string; content: string }) => Promise<Note | null>;
-  onDeleteNote: (id: string) => Promise<void>;
 };
 
 export default function AtsPanel(props: Props) {
@@ -90,7 +85,6 @@ export default function AtsPanel(props: Props) {
       ) : (
         <AnalysisView {...props} />
       )}
-      <NotesPanel notes={props.notes} busy={props.busy} onSave={props.onSaveNote} onDelete={props.onDeleteNote} />
     </>
   );
 }

@@ -10,6 +10,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Sparkles,
+  StickyNote,
   X,
 } from "lucide-react";
 import type {
@@ -35,8 +36,9 @@ import JobManager from "./JobManager";
 import TitleRecommendations from "./TitleRecommendations";
 import AtsPanel from "./AtsPanel";
 import SettingsPanel from "./SettingsPanel";
+import NotesPanel from "./NotesPanel";
 
-type Section = "overview" | "profile" | "jobs" | "titles" | "ats" | "settings";
+type Section = "overview" | "profile" | "jobs" | "titles" | "ats" | "notes" | "settings";
 
 const NAV: { id: Section; label: string; icon: typeof LayoutDashboard; hint: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, hint: "Your workspace" },
@@ -44,6 +46,7 @@ const NAV: { id: Section; label: string; icon: typeof LayoutDashboard; hint: str
   { id: "jobs", label: "Job descriptions", icon: BriefcaseBusiness, hint: "Paste & analyze" },
   { id: "titles", label: "Job titles", icon: Search, hint: "Discover target roles" },
   { id: "ats", label: "ATS check", icon: ScanSearch, hint: "Score + LinkedIn" },
+  { id: "notes", label: "Notes", icon: StickyNote, hint: "Markdown notes" },
   { id: "settings", label: "Settings", icon: SettingsIcon, hint: "AI & sources" },
 ];
 
@@ -503,10 +506,10 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onImportProfile={async (files, text) => { await importProfile(files, text); }}
                   onClearLinkedIn={clearLinkedInExport}
                   onApplyIntent={applyIntent}
-                  notes={notes}
-                  onSaveNote={saveNote}
-                  onDeleteNote={deleteNote}
                 />
+              )}
+              {section === "notes" && (
+                <NotesPanel notes={notes} busy={busy} onSave={saveNote} onDelete={deleteNote} fullPage />
               )}
               {section === "settings" && (
                 <SettingsPanel

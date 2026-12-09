@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import { Download, FilePlus2, Save, StickyNote, Trash2, X } from "lucide-react";
 import type { Note } from "@/lib/types";
-import { Card } from "./ui";
+import { Card, SectionHeader } from "./ui";
 
 type Props = {
   notes: Note[];
   busy: string | null;
   onSave: (note: { id?: string; title: string; content: string }) => Promise<Note | null>;
   onDelete: (id: string) => Promise<void>;
+  fullPage?: boolean;
 };
 
 function downloadMarkdown(note: { title: string; content: string }) {
@@ -23,7 +24,7 @@ function downloadMarkdown(note: { title: string; content: string }) {
   URL.revokeObjectURL(url);
 }
 
-export default function NotesPanel({ notes, busy, onSave, onDelete }: Props) {
+export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
@@ -63,17 +64,37 @@ export default function NotesPanel({ notes, busy, onSave, onDelete }: Props) {
   }
 
   return (
-    <Card className="mt-6 p-6">
+    <div>
+      {fullPage && (
+        <SectionHeader
+          eyebrow="Notes"
+          title="Notes"
+          description="Markdown notes saved locally on your machine. Open multiple tabs and keep job-search notes in their own workspace."
+          action={
+            <button className="btn-primary text-xs" onClick={() => void createNote()} disabled={busy === "note"}>
+              <FilePlus2 className="h-4 w-4" /> New note
+            </button>
+          }
+        />
+      )}
+    <Card className={fullPage ? "p-6" : "mt-6 p-6"}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <StickyNote className="h-4 w-4 text-accent-400" /> Notes
-          </h3>
-          <p className="muted mt-1 text-xs">Markdown notes saved locally. Open multiple tabs and keep job-search notes next to your ATS check.</p>
+          {!fullPage && (
+            <>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <StickyNote className="h-4 w-4 text-accent-400" /> Notes
+              </h3>
+              <p className="muted mt-1 text-xs">Markdown notes saved locally. Open multiple tabs and keep job-search notes next to your ATS check.</p>
+            </>
+          )}
+          {fullPage && <p className="muted text-xs">Select a note from the list or create a new one. Save to store locally; use Download for a `.md` file.</p>}
         </div>
-        <button className="btn-ghost text-xs" onClick={() => void createNote()} disabled={busy === "note"}>
-          <FilePlus2 className="h-4 w-4" /> New note
-        </button>
+        {!fullPage && (
+          <button className="btn-ghost text-xs" onClick={() => void createNote()} disabled={busy === "note"}>
+            <FilePlus2 className="h-4 w-4" /> New note
+          </button>
+        )}
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[260px_1fr]">
@@ -146,5 +167,6 @@ export default function NotesPanel({ notes, busy, onSave, onDelete }: Props) {
         </div>
       </div>
     </Card>
+    </div>
   );
 }
