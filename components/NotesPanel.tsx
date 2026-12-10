@@ -1,9 +1,11 @@
 ﻿"use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Bold,
+  ChevronLeft,
+  ChevronRight,
   Code,
   Download,
   Eye,
@@ -17,7 +19,10 @@ import {
   ListChecks,
   ListOrdered,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
+  Plus,
   Quote,
   Save,
   SquareCode,
@@ -43,7 +48,12 @@ type Props = {
 type Selection = { start: number; end: number };
 
 function downloadMarkdown(note: { title: string; content: string }) {
-  const name = (note.title || "note").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
+  const name =
+    (note.title || "note")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "note";
   const blob = new Blob([note.content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -79,13 +89,23 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
   const [previewNotes, setPreviewNotes] = useState<Record<string, boolean>>({});
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingSelection = useRef<{ id: string } & Selection | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
 
   const openNotes = useMemo(() => openIds.map((id) => notes.find((n) => n.id === id)).filter(Boolean) as Note[], [openIds, notes]);
   const activeNote = notes.find((n) => n.id === activeId) ?? openNotes[0] ?? null;
   const activeDraft = activeNote ? drafts[activeNote.id] ?? { title: activeNote.title, content: activeNote.content } : null;
   const previewing = activeNote ? previewNotes[activeNote.id] ?? false : false;
+
+  useEffect(() => {
+    if (!renamingId) return;
+    const t = window.setTimeout(() => renameInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(t);
+  }, [renamingId]);
 
   function openNote(id: string) {
     setOpenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -127,6 +147,30 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
       ...prev,
       [id]: { ...(prev[id] ?? { title: note?.title ?? "", content: note?.content ?? "" }), ...patch },
     }));
+  }
+
+  function startRename(id: string) {
+    const note = notes.find((n) => n.id === id);
+    const draft = drafts[id];
+    setRenamingId(id);
+    setRenameValue(draft?.title ?? note?.title ?? "");
+  }
+
+  async function commitRename(id: string) {
+    const nextTitle = renameValue.trim() || "Untitled note";
+    const note = notes.find((n) => n.id === id);
+    const current = drafts[id] ?? (note ? { title: note.title, content: note.content } : null);
+    setRenamingId(null);
+    if (!note || !current) return;
+    if ((current.title || "").trim() === nextTitle) {
+      updateDraft(id, { title: nextTitle });
+      return;
+    }
+    updateDraft(id, { title: nextTitle });
+    const saved = await onSave({ id, title: nextTitle, content: current.content });
+    if (saved) {
+      setDrafts((prev) => ({ ...prev, [saved.id]: { title: saved.title, content: saved.content } }));
+    }
   }
 
   function commitContent(next: string, selection?: Selection) {
@@ -208,19 +252,11 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   }
 
   function toggleBulletList() {
-    toggleLines(
-      (line) => /^\s*[-*+]\s+/.test(line),
-      (line) => `- ${line.replace(/^\s*/, "")}`,
-      (line) => line.replace(/^\s*[-*+]\s+/, ""),
-    );
+    toggleLines((line) => /^\s*[-*+]\s+/.test(line), (line) => `- ${line.replace(/^\s*/, "")}`, (line) => line.replace(/^\s*[-*+]\s+/, ""));
   }
 
   function toggleOrderedList() {
-    toggleLines(
-      (line) => /^\s*\d+\.\s+/.test(line),
-      (line, ordinal) => `${ordinal}. ${line.replace(/^\s*/, "")}`,
-      (line) => line.replace(/^\s*\d+\.\s+/, ""),
-    );
+    toggleLines((line) => /^\s*\d+\.\s+/.test(line), (line, ordinal) => `${ordinal}. ${line.replace(/^\s*/, "")}`, (line) => line.replace(/^\s*\d+\.\s+/, ""));
   }
 
   function toggleTaskList() {
@@ -232,11 +268,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   }
 
   function toggleQuote() {
-    toggleLines(
-      (line) => /^\s*>\s?/.test(line),
-      (line) => `> ${line.replace(/^\s*/, "")}`,
-      (line) => line.replace(/^\s*>\s?/, ""),
-    );
+    toggleLines((line) => /^\s*>\s?/.test(line), (line) => `> ${line.replace(/^\s*/, "")}`, (line) => line.replace(/^\s*>\s?/, ""));
   }
 
   function toggleCodeBlock() {
@@ -288,97 +320,179 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   }
 
   return (
-    <div>
+    <div className={fullPage ? "flex min-h-[calc(100vh-8rem)] flex-col" : undefined}>
       {fullPage && (
         <SectionHeader
           eyebrow="Notes"
           title="Notes"
           description="Markdown notes saved locally on your machine. Format with the toolbar, preview the result, and keep job-search notes in their own workspace."
-          action={
-            <button className="btn-primary text-xs" onClick={() => void createNote()} disabled={busy === "note"}>
-              <FilePlus2 className="h-4 w-4" /> New note
-            </button>
-          }
         />
       )}
-      <Card className={fullPage ? "p-6" : "mt-6 p-6"}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            {!fullPage && (
-              <>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <StickyNote className="h-4 w-4 text-accent-400" /> Notes
-                </h3>
-                <p className="muted mt-1 text-xs">Markdown notes saved locally. Open multiple tabs and keep job-search notes next to your ATS check.</p>
-              </>
-            )}
-            {fullPage && <p className="muted text-xs">Select a note from the list or create a new one. Save to store locally; use Download for a `.md` file.</p>}
-          </div>
-          {!fullPage && (
-            <button className="btn-ghost text-xs" onClick={() => void createNote()} disabled={busy === "note"}>
-              <FilePlus2 className="h-4 w-4" /> New note
-            </button>
-          )}
-        </div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-[260px_1fr]">
-          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-2">
-            <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">All notes</p>
-            <div className="mt-1 max-h-56 space-y-1 overflow-auto">
-              {notes.length === 0 && <p className="px-2 py-3 text-xs text-slate-500">No notes yet.</p>}
-              {notes.map((note) => (
-                <button
-                  key={note.id}
-                  onClick={() => openNote(note.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs ${activeNote?.id === note.id ? "bg-accent-500/10 text-accent-300" : "text-slate-300 hover:bg-white/[0.04]"}`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{note.title || "Untitled note"}</span>
-                  <span className="text-[10px] text-slate-500">{new Date(note.updatedAt).toLocaleDateString()}</span>
-                </button>
-              ))}
+      <Card className={fullPage ? "flex min-h-0 flex-1 flex-col p-4 sm:p-5" : "mt-6 p-6"}>
+        {!fullPage && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <StickyNote className="h-4 w-4 text-accent-400" /> Notes
+              </h3>
+              <p className="muted mt-1 text-xs">Markdown notes saved locally. Double-click a note name to rename it.</p>
             </div>
           </div>
+        )}
 
-          <div className="min-w-0">
+        <div className={`flex min-h-0 flex-1 gap-4 ${sidebarOpen ? "flex-col lg:flex-row" : "flex-col"}`}>
+          {sidebarOpen ? (
+            <aside className="flex w-full shrink-0 flex-col rounded-xl border border-white/[0.06] bg-white/[0.02] p-2 lg:w-64">
+              <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">All notes</p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void createNote()}
+                    disabled={busy === "note"}
+                    title="New note"
+                    aria-label="New note"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-accent-300 disabled:opacity-40"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse notes list"
+                    aria-label="Collapse notes list"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <PanelLeftClose className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-1 min-h-0 flex-1 space-y-1 overflow-auto">
+                {notes.length === 0 && <p className="px-2 py-3 text-xs text-slate-500">No notes yet.</p>}
+                {notes.map((note) => {
+                  const isActive = activeNote?.id === note.id;
+                  const isRenaming = renamingId === note.id;
+                  const label = drafts[note.id]?.title ?? note.title ?? "Untitled note";
+                  return (
+                    <div
+                      key={note.id}
+                      className={`group flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs ${isActive ? "bg-accent-500/10 text-accent-300" : "text-slate-300 hover:bg-white/[0.04]"}`}
+                    >
+                      {isRenaming ? (
+                        <input
+                          ref={renameInputRef}
+                          className="min-w-0 flex-1 rounded-md border border-accent-500/40 bg-ink-900/90 px-2 py-1 text-xs text-slate-100 outline-none"
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => void commitRename(note.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void commitRename(note.id);
+                            }
+                            if (e.key === "Escape") {
+                              e.preventDefault();
+                              setRenamingId(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          onClick={() => openNote(note.id)}
+                          onDoubleClick={() => startRename(note.id)}
+                          className="min-w-0 flex-1 truncate text-left"
+                          title="Double-click to rename"
+                        >
+                          {label || "Untitled note"}
+                        </button>
+                      )}
+                      <span className="shrink-0 text-[10px] text-slate-500">{new Date(note.updatedAt).toLocaleDateString()}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="px-2 pt-2 text-[10px] text-slate-500">Double-click a note name to rename.</p>
+            </aside>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                title="Show notes list"
+              >
+                <PanelLeftOpen className="h-4 w-4" /> Notes
+              </button>
+              <button
+                type="button"
+                onClick={() => void createNote()}
+                disabled={busy === "note"}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+                title="New note"
+              >
+                <Plus className="h-4 w-4" /> New
+              </button>
+            </div>
+          )}
+
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex flex-wrap gap-1 border-b border-white/[0.06] pb-2">
               {openNotes.length === 0 && <span className="px-2 py-1 text-xs text-slate-500">Open a note or create a new one.</span>}
-              {openNotes.map((note) => (
-                <div key={note.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs ${activeNote?.id === note.id ? "bg-white/[0.06] text-white" : "text-slate-400 hover:bg-white/[0.04]"}`}>
-                  <button onClick={() => { setActiveId(note.id); openNote(note.id); }} className="max-w-[160px] truncate">{note.title || "Untitled"}</button>
-                  <button onClick={() => closeTab(note.id)} className="text-slate-500 hover:text-slate-200" title="Close tab"><X className="h-3 w-3" /></button>
-                </div>
-              ))}
+              {openNotes.map((note) => {
+                const label = drafts[note.id]?.title ?? note.title ?? "Untitled";
+                return (
+                  <div
+                    key={note.id}
+                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs ${activeNote?.id === note.id ? "bg-white/[0.06] text-white" : "text-slate-400 hover:bg-white/[0.04]"}`}
+                  >
+                    <button
+                      onClick={() => {
+                        setActiveId(note.id);
+                        openNote(note.id);
+                      }}
+                      onDoubleClick={() => startRename(note.id)}
+                      className="max-w-[180px] truncate"
+                      title="Double-click to rename"
+                    >
+                      {label || "Untitled"}
+                    </button>
+                    <button onClick={() => closeTab(note.id)} className="text-slate-500 hover:text-slate-200" title="Close tab">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             {activeNote && activeDraft ? (
-              <div className="mt-3 space-y-3">
-                <input
-                  className="input"
-                  value={activeDraft.title}
-                  onChange={(e) => updateDraft(activeNote.id, { title: e.target.value })}
-                  placeholder="Note title"
-                />
-
+              <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-white/10 bg-ink-900/70 p-0.5" role="tablist" aria-label="Note view">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={!previewing}
-                      onClick={() => setPreview(activeNote.id, false)}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${!previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
-                    >
-                      <Pencil className="h-3.5 w-3.5" /> Write
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={previewing}
-                      onClick={() => setPreview(activeNote.id, true)}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
-                    >
-                      <Eye className="h-3.5 w-3.5" /> Preview
-                    </button>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="inline-flex rounded-lg border border-white/10 bg-ink-900/70 p-0.5" role="tablist" aria-label="Note view">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={!previewing}
+                        onClick={() => setPreview(activeNote.id, false)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${!previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> Write
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewing}
+                        onClick={() => setPreview(activeNote.id, true)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Preview
+                      </button>
+                    </div>
+                    <p className="min-w-0 truncate text-xs text-slate-400" title={activeDraft.title || "Untitled note"}>
+                      {activeDraft.title || "Untitled note"}
+                    </p>
                   </div>
                   <span className="text-[10px] uppercase tracking-wider text-slate-500">Markdown</span>
                 </div>
@@ -437,7 +551,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 )}
 
                 {previewing ? (
-                  <div className="markdown-body min-h-[220px] rounded-xl border border-white/10 bg-ink-900/60 p-4">
+                  <div className="markdown-body min-h-[320px] flex-1 overflow-auto rounded-xl border border-white/10 bg-ink-900/60 p-4">
                     {activeDraft.content.trim() ? (
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
@@ -458,7 +572,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 ) : (
                   <textarea
                     ref={textareaRef}
-                    className="input min-h-[220px] resize-y font-mono text-xs leading-6"
+                    className="input min-h-[320px] flex-1 resize-y font-mono text-xs leading-6"
                     value={activeDraft.content}
                     onChange={(e) => updateDraft(activeNote.id, { content: e.target.value })}
                     onKeyDown={handleEditorKeyDown}
@@ -488,7 +602,9 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 </div>
               </div>
             ) : (
-              <div className="mt-6 text-xs text-slate-500">Select a note to edit. Notes are stored locally and can be downloaded as Markdown.</div>
+              <div className="mt-6 flex flex-1 items-center justify-center rounded-xl border border-dashed border-white/[0.08] bg-white/[0.01] px-6 py-16 text-center text-xs text-slate-500">
+                Select a note to edit, or use + to create one. Notes are stored locally and can be downloaded as Markdown.
+              </div>
             )}
           </div>
         </div>
