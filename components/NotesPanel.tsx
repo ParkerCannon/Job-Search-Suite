@@ -4,12 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Bold,
-  ChevronLeft,
+  ChevronDown,
   ChevronRight,
   Code,
   Download,
   Eye,
-  FilePlus2,
   Heading1,
   Heading2,
   Heading3,
@@ -26,7 +25,6 @@ import {
   Quote,
   Save,
   SquareCode,
-  StickyNote,
   Strikethrough,
   Table2,
   Trash2,
@@ -35,7 +33,6 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Note } from "@/lib/types";
-import { Card, SectionHeader } from "./ui";
 
 type Props = {
   notes: Note[];
@@ -71,7 +68,7 @@ function ToolbarButton({ label, onClick, children }: { label: string; onClick: (
       onMouseDown={(e) => e.preventDefault()}
       title={label}
       aria-label={label}
-      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+      className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
     >
       {children}
     </button>
@@ -79,7 +76,7 @@ function ToolbarButton({ label, onClick, children }: { label: string; onClick: (
 }
 
 function Divider() {
-  return <span className="mx-1 h-5 w-px self-center bg-white/10" aria-hidden="true" />;
+  return <span className="mx-0.5 h-4 w-px self-center bg-white/10" aria-hidden="true" />;
 }
 
 const TABLE_SNIPPET = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |";
@@ -90,6 +87,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
   const [previewNotes, setPreviewNotes] = useState<Record<string, boolean>>({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [toolsOpen, setToolsOpen] = useState(true);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -106,6 +104,20 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
     const t = window.setTimeout(() => renameInputRef.current?.focus(), 0);
     return () => window.clearTimeout(t);
   }, [renamingId]);
+
+  function resizeEditor() {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "0px";
+    const min = Math.floor(window.innerHeight * 0.66);
+    el.style.height = `${Math.max(el.scrollHeight, min)}px`;
+  }
+
+  useEffect(() => {
+    if (!activeNote || previewing) return;
+    const t = window.setTimeout(resizeEditor, 0);
+    return () => window.clearTimeout(t);
+  }, [activeNote?.id, previewing, activeDraft?.content]);
 
   function openNote(id: string) {
     setOpenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -185,6 +197,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
       if (!el || !pending || pending.id !== id) return;
       el.focus();
       el.setSelectionRange(pending.start, pending.end);
+      resizeEditor();
     }, 0);
   }
 
@@ -320,57 +333,41 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   }
 
   return (
-    <div className={fullPage ? "flex min-h-[calc(100vh-8rem)] flex-col" : undefined}>
-      {fullPage && (
-        <SectionHeader
-          eyebrow="Notes"
-          title="Notes"
-          description="Markdown notes saved locally on your machine. Format with the toolbar, preview the result, and keep job-search notes in their own workspace."
-        />
-      )}
-
-      <Card className={fullPage ? "flex min-h-0 flex-1 flex-col p-4 sm:p-5" : "mt-6 p-6"}>
-        {!fullPage && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <StickyNote className="h-4 w-4 text-accent-400" /> Notes
-              </h3>
-              <p className="muted mt-1 text-xs">Markdown notes saved locally. Double-click a note name to rename it.</p>
-            </div>
-          </div>
-        )}
-
-        <div className={`flex min-h-0 flex-1 gap-4 ${sidebarOpen ? "flex-col lg:flex-row" : "flex-col"}`}>
+    <div className={fullPage ? "flex min-h-[calc(100vh-6rem)] flex-col" : undefined}>
+      <div className={fullPage ? "flex min-h-[calc(100vh-6rem)] flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-ink-900/20" : "mt-6 overflow-hidden rounded-xl border border-white/[0.06] bg-ink-900/20"}>
+        <div className={`flex flex-1 ${sidebarOpen ? "flex-col lg:flex-row" : "flex-col"}`}>
           {sidebarOpen ? (
-            <aside className="flex w-full shrink-0 flex-col rounded-xl border border-white/[0.06] bg-white/[0.02] p-2 lg:w-64">
-              <div className="flex items-center justify-between gap-2 px-2 py-1">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">All notes</p>
-                <div className="flex items-center gap-1">
+            <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.06] bg-ink-900/30 lg:w-60 lg:border-b-0 lg:border-r">
+              <div className="flex items-center justify-between gap-2 px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-400">Notes</span>
+                  <span className="text-[10px] text-slate-600">{notes.length}</span>
+                </div>
+                <div className="flex items-center gap-0.5">
                   <button
                     type="button"
                     onClick={() => void createNote()}
                     disabled={busy === "note"}
                     title="New note"
                     aria-label="New note"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-accent-300 disabled:opacity-40"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-white/[0.08] hover:text-accent-300 disabled:opacity-40"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setSidebarOpen(false)}
                     title="Collapse notes list"
                     aria-label="Collapse notes list"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
                   >
-                    <PanelLeftClose className="h-4 w-4" />
+                    <PanelLeftClose className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="mt-1 min-h-0 flex-1 space-y-1 overflow-auto">
-                {notes.length === 0 && <p className="px-2 py-3 text-xs text-slate-500">No notes yet.</p>}
+              <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+                {notes.length === 0 && <p className="px-2 py-4 text-[11px] text-slate-500">No notes yet.</p>}
                 {notes.map((note) => {
                   const isActive = activeNote?.id === note.id;
                   const isRenaming = renamingId === note.id;
@@ -378,12 +375,12 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                   return (
                     <div
                       key={note.id}
-                      className={`group flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs ${isActive ? "bg-accent-500/10 text-accent-300" : "text-slate-300 hover:bg-white/[0.04]"}`}
+                      className={`group flex items-center rounded-md px-2 py-1.5 text-[12px] ${isActive ? "bg-accent-500/10 text-accent-200" : "text-slate-300 hover:bg-white/[0.04]"}`}
                     >
                       {isRenaming ? (
                         <input
                           ref={renameInputRef}
-                          className="min-w-0 flex-1 rounded-md border border-accent-500/40 bg-ink-900/90 px-2 py-1 text-xs text-slate-100 outline-none"
+                          className="min-w-0 flex-1 rounded border border-accent-500/40 bg-ink-900/90 px-1.5 py-0.5 text-[12px] text-slate-100 outline-none"
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
                           onBlur={() => void commitRename(note.id)}
@@ -408,207 +405,217 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                           {label || "Untitled note"}
                         </button>
                       )}
-                      <span className="shrink-0 text-[10px] text-slate-500">{new Date(note.updatedAt).toLocaleDateString()}</span>
                     </div>
                   );
                 })}
               </div>
-              <p className="px-2 pt-2 text-[10px] text-slate-500">Double-click a note name to rename.</p>
             </aside>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 border-b border-white/[0.06] px-3 py-2">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-white"
                 title="Show notes list"
               >
-                <PanelLeftOpen className="h-4 w-4" /> Notes
+                <PanelLeftOpen className="h-3.5 w-3.5" /> Notes
               </button>
               <button
                 type="button"
                 onClick={() => void createNote()}
                 disabled={busy === "note"}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+                className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
                 title="New note"
               >
-                <Plus className="h-4 w-4" /> New
+                <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="flex flex-wrap gap-1 border-b border-white/[0.06] pb-2">
-              {openNotes.length === 0 && <span className="px-2 py-1 text-xs text-slate-500">Open a note or create a new one.</span>}
-              {openNotes.map((note) => {
-                const label = drafts[note.id]?.title ?? note.title ?? "Untitled";
-                return (
-                  <div
-                    key={note.id}
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs ${activeNote?.id === note.id ? "bg-white/[0.06] text-white" : "text-slate-400 hover:bg-white/[0.04]"}`}
-                  >
-                    <button
-                      onClick={() => {
-                        setActiveId(note.id);
-                        openNote(note.id);
-                      }}
-                      onDoubleClick={() => startRename(note.id)}
-                      className="max-w-[180px] truncate"
-                      title="Double-click to rename"
+          <div className="flex min-w-0 flex-1 flex-col">
+            {openNotes.length > 0 && (
+              <div className="flex items-center gap-0.5 overflow-x-auto border-b border-white/[0.06] px-2 py-1">
+                {openNotes.map((note) => {
+                  const label = drafts[note.id]?.title ?? note.title ?? "Untitled";
+                  const isActive = activeNote?.id === note.id;
+                  return (
+                    <div
+                      key={note.id}
+                      className={`group flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] ${isActive ? "bg-white/[0.06] text-slate-100" : "text-slate-500 hover:bg-white/[0.03] hover:text-slate-300"}`}
                     >
-                      {label || "Untitled"}
-                    </button>
-                    <button onClick={() => closeTab(note.id)} className="text-slate-500 hover:text-slate-200" title="Close tab">
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {activeNote && activeDraft ? (
-              <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="inline-flex rounded-lg border border-white/10 bg-ink-900/70 p-0.5" role="tablist" aria-label="Note view">
                       <button
-                        type="button"
-                        role="tab"
-                        aria-selected={!previewing}
-                        onClick={() => setPreview(activeNote.id, false)}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${!previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+                        onClick={() => {
+                          setActiveId(note.id);
+                          openNote(note.id);
+                        }}
+                        onDoubleClick={() => startRename(note.id)}
+                        className="max-w-[160px] truncate"
+                        title={label || "Untitled"}
                       >
-                        <Pencil className="h-3.5 w-3.5" /> Write
+                        {label || "Untitled"}
                       </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={previewing}
-                        onClick={() => setPreview(activeNote.id, true)}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition ${previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Preview
+                      <button onClick={() => closeTab(note.id)} className="rounded p-0.5 text-slate-600 hover:text-slate-300" title="Close tab">
+                        <X className="h-3 w-3" />
                       </button>
                     </div>
-                    <p className="min-w-0 truncate text-xs text-slate-400" title={activeDraft.title || "Untitled note"}>
-                      {activeDraft.title || "Untitled note"}
-                    </p>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeNote && activeDraft ? (
+              <div className="flex flex-1 flex-col">
+                <div className="border-b border-white/[0.06] px-3 py-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {!previewing && (
+                        <button
+                          type="button"
+                          onClick={() => setToolsOpen((v) => !v)}
+                          className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-white"
+                          title={toolsOpen ? "Hide tools" : "Show tools"}
+                          aria-expanded={toolsOpen}
+                          aria-controls="notes-tools"
+                        >
+                          {toolsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          Tools
+                        </button>
+                      )}
+
+                      <div className="inline-flex rounded-md border border-white/10 bg-ink-900/60 p-0.5" role="tablist" aria-label="Note view">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={!previewing}
+                          onClick={() => setPreview(activeNote.id, false)}
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] transition ${!previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+                        >
+                          <Pencil className="h-3 w-3" /> Write
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={previewing}
+                          onClick={() => setPreview(activeNote.id, true)}
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] transition ${previewing ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+                        >
+                          <Eye className="h-3 w-3" /> Preview
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-slate-300 hover:bg-white/[0.06] hover:text-white disabled:opacity-40" onClick={() => void saveActive()} disabled={busy === "note"} title="Save note">
+                        <Save className="h-3.5 w-3.5" /> Save
+                      </button>
+                      <button className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-white" onClick={() => downloadMarkdown(activeDraft)} title="Download as .md file">
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-rose-300/70 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-40"
+                        onClick={() => {
+                          if (!window.confirm(`Delete note "${activeNote.title}"?`)) return;
+                          closeTab(activeNote.id);
+                          void onDelete(activeNote.id);
+                        }}
+                        disabled={busy === "note"}
+                        title="Delete note"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <span className="text-[10px] uppercase tracking-wider text-slate-500">Markdown</span>
+
+                  {toolsOpen && !previewing && (
+                    <div id="notes-tools" className="mt-2 flex flex-wrap items-center gap-0.5">
+                      <ToolbarButton label="Bold (Ctrl+B)" onClick={() => wrapInline("**", "**", "bold text")}><Bold className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Italic (Ctrl+I)" onClick={() => wrapInline("_", "_", "italic text")}><Italic className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Strikethrough" onClick={() => wrapInline("~~", "~~", "strikethrough")}><Strikethrough className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Inline code" onClick={() => wrapInline("`", "`", "code")}><Code className="h-3.5 w-3.5" /></ToolbarButton>
+                      <Divider />
+                      <ToolbarButton label="Heading 1" onClick={() => setHeading(1)}><Heading1 className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Heading 2" onClick={() => setHeading(2)}><Heading2 className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Heading 3" onClick={() => setHeading(3)}><Heading3 className="h-3.5 w-3.5" /></ToolbarButton>
+                      <Divider />
+                      <ToolbarButton label="Bullet list" onClick={toggleBulletList}><List className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Numbered list" onClick={toggleOrderedList}><ListOrdered className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Task list" onClick={toggleTaskList}><ListChecks className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Blockquote" onClick={toggleQuote}><Quote className="h-3.5 w-3.5" /></ToolbarButton>
+                      <Divider />
+                      <ToolbarButton label="Link (Ctrl+K)" onClick={insertLink}><Link2 className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Code block" onClick={toggleCodeBlock}><SquareCode className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Table" onClick={() => insertBlock(TABLE_SNIPPET)}><Table2 className="h-3.5 w-3.5" /></ToolbarButton>
+                      <ToolbarButton label="Horizontal rule" onClick={() => insertBlock("---")}><Minus className="h-3.5 w-3.5" /></ToolbarButton>
+                    </div>
+                  )}
                 </div>
 
-                {!previewing && (
-                  <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1.5">
-                    <ToolbarButton label="Bold (Ctrl+B)" onClick={() => wrapInline("**", "**", "bold text")}>
-                      <Bold className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Italic (Ctrl+I)" onClick={() => wrapInline("_", "_", "italic text")}>
-                      <Italic className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Strikethrough" onClick={() => wrapInline("~~", "~~", "strikethrough")}>
-                      <Strikethrough className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Inline code" onClick={() => wrapInline("`", "`", "code")}>
-                      <Code className="h-4 w-4" />
-                    </ToolbarButton>
-                    <Divider />
-                    <ToolbarButton label="Heading 1" onClick={() => setHeading(1)}>
-                      <Heading1 className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Heading 2" onClick={() => setHeading(2)}>
-                      <Heading2 className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Heading 3" onClick={() => setHeading(3)}>
-                      <Heading3 className="h-4 w-4" />
-                    </ToolbarButton>
-                    <Divider />
-                    <ToolbarButton label="Bullet list" onClick={toggleBulletList}>
-                      <List className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Numbered list" onClick={toggleOrderedList}>
-                      <ListOrdered className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Task list" onClick={toggleTaskList}>
-                      <ListChecks className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Blockquote" onClick={toggleQuote}>
-                      <Quote className="h-4 w-4" />
-                    </ToolbarButton>
-                    <Divider />
-                    <ToolbarButton label="Link (Ctrl+K)" onClick={insertLink}>
-                      <Link2 className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Code block" onClick={toggleCodeBlock}>
-                      <SquareCode className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Table" onClick={() => insertBlock(TABLE_SNIPPET)}>
-                      <Table2 className="h-4 w-4" />
-                    </ToolbarButton>
-                    <ToolbarButton label="Horizontal rule" onClick={() => insertBlock("---")}>
-                      <Minus className="h-4 w-4" />
-                    </ToolbarButton>
-                  </div>
-                )}
+                <div className="flex-1 px-5 py-4 sm:px-8">
+                  <input
+                    className="w-full bg-transparent text-2xl font-semibold tracking-tight text-slate-100 outline-none placeholder:text-slate-600"
+                    value={activeDraft.title}
+                    onChange={(e) => updateDraft(activeNote.id, { title: e.target.value })}
+                    onBlur={() => {
+                      if (!activeDraft.title.trim()) updateDraft(activeNote.id, { title: "Untitled note" });
+                    }}
+                    placeholder="Untitled"
+                    aria-label="Note title"
+                  />
 
-                {previewing ? (
-                  <div className="markdown-body min-h-[320px] flex-1 overflow-auto rounded-xl border border-white/10 bg-ink-900/60 p-4">
-                    {activeDraft.content.trim() ? (
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          a: ({ children, node: _node, ...props }) => (
-                            <a {...props} target="_blank" rel="noreferrer noopener">
-                              {children}
-                            </a>
-                          ),
-                        }}
-                      >
-                        {activeDraft.content}
-                      </ReactMarkdown>
+                  <div className="mt-4">
+                    {previewing ? (
+                      <div className="markdown-body min-h-[66vh] pb-16">
+                        {activeDraft.content.trim() ? (
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              a: ({ children, node: _node, ...props }) => (
+                                <a {...props} target="_blank" rel="noreferrer noopener">
+                                  {children}
+                                </a>
+                              ),
+                            }}
+                          >
+                            {activeDraft.content}
+                          </ReactMarkdown>
+                        ) : (
+                          <p className="text-sm text-slate-500">Nothing to preview yet.</p>
+                        )}
+                      </div>
                     ) : (
-                      <p className="text-xs text-slate-500">Nothing to preview yet. Switch to Write and start typing.</p>
+                      <textarea
+                        ref={textareaRef}
+                        className="block min-h-[66vh] w-full resize-none overflow-hidden bg-transparent font-mono text-[13px] leading-7 text-slate-200 outline-none placeholder:text-slate-600"
+                        value={activeDraft.content}
+                        onChange={(e) => {
+                          updateDraft(activeNote.id, { content: e.target.value });
+                          resizeEditor();
+                        }}
+                        onKeyDown={handleEditorKeyDown}
+                        placeholder={"Start writing...\n\n# Heading\n- List item\n- [ ] Task"}
+                        spellCheck={false}
+                      />
                     )}
                   </div>
-                ) : (
-                  <textarea
-                    ref={textareaRef}
-                    className="input min-h-[320px] flex-1 resize-y font-mono text-xs leading-6"
-                    value={activeDraft.content}
-                    onChange={(e) => updateDraft(activeNote.id, { content: e.target.value })}
-                    onKeyDown={handleEditorKeyDown}
-                    placeholder={"# Notes\n\n- Follow up with...\n- Tailor resume for...\n\nUse the toolbar above for formatting."}
-                  />
-                )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button className="btn-primary text-xs" onClick={() => void saveActive()} disabled={busy === "note"}>
-                    <Save className="h-4 w-4" /> Save note
-                  </button>
-                  <button className="btn-ghost text-xs" onClick={() => downloadMarkdown(activeDraft)} title="Download as .md file">
-                    <Download className="h-4 w-4" /> Download .md
-                  </button>
-                  <button
-                    className="btn-ghost text-xs text-rose-300/80 hover:text-rose-300"
-                    onClick={() => {
-                      if (!window.confirm(`Delete note "${activeNote.title}"?`)) return;
-                      closeTab(activeNote.id);
-                      void onDelete(activeNote.id);
-                    }}
-                    disabled={busy === "note"}
-                  >
-                    <Trash2 className="h-4 w-4" /> Delete
-                  </button>
-                  {activeNote.filePath && <span className="text-[10px] text-slate-500">Saved to: {activeNote.filePath}</span>}
                 </div>
+
+                {activeNote.filePath && (
+                  <div className="border-t border-white/[0.06] px-4 py-1.5">
+                    <span className="text-[10px] text-slate-600">Saved to: {activeNote.filePath}</span>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="mt-6 flex flex-1 items-center justify-center rounded-xl border border-dashed border-white/[0.08] bg-white/[0.01] px-6 py-16 text-center text-xs text-slate-500">
-                Select a note to edit, or use + to create one. Notes are stored locally and can be downloaded as Markdown.
+              <div className="flex flex-1 items-center justify-center px-6 py-20 text-center">
+                <div>
+                  <p className="text-sm text-slate-400">No note open</p>
+                  <p className="mt-1 text-xs text-slate-600">Select a note from the sidebar, or press + to create one.</p>
+                </div>
               </div>
             )}
           </div>
         </div>
-      </Card>
+      </div>
     </div>
   );
 }
