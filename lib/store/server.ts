@@ -201,4 +201,29 @@ export const serverStore: AppStore = {
   async deleteNote(id: string): Promise<void> {
     await readJson<{ ok: boolean }>(fetch(`/api/notes/${id}`, { method: "DELETE" }));
   },
+
+  async exportBackup(): Promise<string> {
+    const response = await fetch("/api/backup");
+    const text = await response.text();
+    if (!response.ok) {
+      let message = "Could not export backup.";
+      try {
+        message = (JSON.parse(text) as { error?: string }).error ?? message;
+      } catch {
+        // ignore
+      }
+      throw new Error(message);
+    }
+    return text;
+  },
+
+  async importBackup(json: string): Promise<void> {
+    await readJson<{ ok: boolean }>(
+      fetch("/api/backup", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: json,
+      }),
+    );
+  },
 };

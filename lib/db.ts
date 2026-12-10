@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
@@ -656,4 +656,171 @@ export async function saveNote(note: { id?: string; title: string; content: stri
 export async function deleteNote(id: string): Promise<void> {
   const db = await getDb();
   runSql(db, "DELETE FROM notes WHERE id = ?", [id]);
+}
+
+function stripSettingsSecrets(settings: AppSettings): AppSettings {
+  return {
+    ...settings,
+    ai: { ...settings.ai, apiKey: "" },
+    jobDiscovery: { ...settings.jobDiscovery, adzunaApiKey: "", usajobsApiKey: "" },
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+export async function exportBackupJson(): Promise<string> {
+  const [profiles, jobs, analyses, settings, titleRefreshState, scrapedJobs, linkedin, resumePresets, notes] = await Promise.all([
+    getAllProfiles(),
+    listJobs(),
+    listAnalyses(),
+    getSettings(),
+    getTitleRefreshState(),
+    listScrapedJobs(),
+    getLinkedInExport(),
+    listResumePresets(),
+    listNotes(),
+  ]);
+
+  return JSON.stringify(
+    {
+      format: "job-search-suite-backup",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      note: "Private data. Includes LinkedIn CSV rows when present; API keys are never included.",
+      profiles,
+      jobs,
+      analyses,
+      settings: stripSettingsSecrets(settings),
+      titleRefreshState,
+      scrapedJobs,
+      linkedin,
+      resumePresets,
+      notes,
+    },
+    null,
+    2,
+  );
+}
+
+export async function importBackupJson(json: string): Promise<void> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error("The selected file is not valid JSON.");
+  }
+  const root = asRecord(parsed);
+  if (root.format !== "job-search-suite-backup" && !("profiles" in root)) {
+    throw new Error("This is not a Job Search Suite backup file.");
+  }
+
+  const db = await getDb();
+  const settings = root.settings && typeof root.settings === "object" ? (root.settings as AppSettings) : DEFAULT_APP_SETTINGS;
+  await saveSettings({
+    ai: { ...DEFAULT_APP_SETTINGS.ai, ...(settings.ai ?? {}), apiKey: "" },
+    weights: { ...DEFAULT_APP_SETTINGS.weights, ...(settings.weights ?? {}) },
+    targetRole: settings.targetRole ?? DEFAULT_APP_SETTINGS.targetRole,
+    jobDiscovery: normalizeJobDiscoverySettings({ ...(settings.jobDiscovery ?? DEFAULT_APP_SETTINGS.jobDiscovery), adzunaApiKey: "", usajobsApiKey: "" }),
+    profileLinks: {
+      linkedin: settings.profileLinks?.linkedin ?? "",
+      indeed: settings.profileLinks?.indeed ?? "",
+    },
+    pdfPageMode: settings.pdfPageMode === "multiple" ? "multiple" : "single",
+  });
+
+  runSql(db, "DELETE FROM profiles");
+  const profiles = asRecord(root.profiles);
+  for (const source of ["resume", "linkedin", "active", "imported"] as const) {
+    const value = profiles[source];
+    if (!value || typeof value !== "object") continue;
+    const rec = value as Record<string, unknown>;
+    const profile = normalizeProfile((rec.profile ?? emptyProfile()) as Profile);
+    runSql(
+      db,
+      `INSERT INTO profiles (source, profile, raw_text, filename, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      [source, JSON.stringify(profile), text(rec.rawText), text(rec.filename), text(rec.updatedAt, new Date().toISOString())],
+    );
+  }
+
+  runSql(db, "DELETE FROM analyses");
+  runSql(db, "DELETE FROM jobs");
+  const jobs = Array.isArray(root.jobs) ? root.jobs : [];
+  for (const item of jobs) {
+    const job = asRecord(item);
+    const id = text(job.id, randomUUID());
+    runSql(db, "INSERT INTO jobs (id, title, company, raw_text, created_at) VALUES (?, ?, ?, ?, ?)", [
+      id,
+      text(job.title, "Untitled role"),
+      text(job.company),
+      text(job.rawText),
+      text(job.createdAt, new Date().toISOString()),
+    ]);
+  }
+
+  const analyses = Array.isArray(root.analyses) ? root.analyses : [];
+  for (const item of analyses) {
+    const a = asRecord(item);
+    const id = text(a.id);
+    if (!id) continue;
+    const result = (a.result && typeof a.result === "object") ? (a.result as AtsResult) : ({} as AtsResult);
+    const jobTitle = text(a.jobTitle) || text((result as unknown as Record<string, unknown>).jobTitle) || "Untitled role";
+    runSql(
+      db,
+      `INSERT INTO analyses (id, job_id, job_title, result, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, text(a.jobId), jobTitle, JSON.stringify(result), text(a.createdAt, new Date().toISOString())],
+    );
+  }
+
+  runSql(db, "DELETE FROM notes");
+  const notes = Array.isArray(root.notes) ? root.notes : [];
+  for (const item of notes) {
+    const n = asRecord(item);
+    const id = text(n.id);
+    if (!id) continue;
+    runSql(
+      db,
+      `INSERT INTO notes (id, title, content, created_at, updated_at, file_path) VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, text(n.title, "Untitled note"), text(n.content), text(n.createdAt, new Date().toISOString()), text(n.updatedAt, new Date().toISOString()), text(n.filePath)],
+    );
+  }
+
+  runSql(db, "DELETE FROM resume_presets");
+  const presets = Array.isArray(root.resumePresets) ? root.resumePresets : [];
+  for (const item of presets) {
+    const p = asRecord(item);
+    const id = text(p.id);
+    if (!id) continue;
+    runSql(db, `INSERT INTO resume_presets (id, name, profile, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, [
+      id,
+      text(p.name, "Preset"),
+      JSON.stringify(normalizeProfile((p.profile ?? emptyProfile()) as Profile)),
+      text(p.createdAt, new Date().toISOString()),
+      text(p.updatedAt, new Date().toISOString()),
+    ]);
+  }
+
+  const linkedin = root.linkedin;
+  runSql(db, "DELETE FROM linkedin_exports");
+  if (linkedin && typeof linkedin === "object") {
+    const snap = linkedin as LinkedInExportSnapshot;
+    runSql(db, `INSERT INTO linkedin_exports (id, payload, imported_at) VALUES (?, ?, ?)`, [text((snap as unknown as Record<string, unknown>).id, randomUUID()), JSON.stringify(snap), text((snap as unknown as Record<string, unknown>).importedAt, new Date().toISOString())]);
+  }
+
+  // scraped jobs / title refresh state
+  const scrapedJobs = Array.isArray(root.scrapedJobs) ? (root.scrapedJobs as JobListing[]) : [];
+  await replaceScrapedJobs(scrapedJobs);
+
+  const titleRefreshState = asRecord(root.titleRefreshState);
+  if (Object.keys(titleRefreshState).length > 0) {
+    await saveTitleRefreshState({ ...defaultTitleRefreshState(), ...(titleRefreshState as Partial<TitleRefreshStatus>) });
+  } else {
+    const titles = asRecord(root.titles);
+    const status = asRecord(titles.status);
+    if (Object.keys(status).length > 0) {
+      await saveTitleRefreshState({ ...defaultTitleRefreshState(), ...(status as Partial<TitleRefreshStatus>) });
+    }
+  }
 }

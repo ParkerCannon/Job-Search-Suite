@@ -9,6 +9,7 @@ import {
   Code,
   Download,
   Eye,
+  FolderDown,
   Heading1,
   Heading2,
   Heading3,
@@ -44,18 +45,65 @@ type Props = {
 
 type Selection = { start: number; end: number };
 
-function downloadMarkdown(note: { title: string; content: string }) {
-  const name =
+function noteFileName(note: { title: string }, used: Set<string>) {
+  const base =
     (note.title || "note")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "note";
+  let name = `${base}.md`;
+  let n = 2;
+  while (used.has(name.toLowerCase())) {
+    name = `${base}-${n}.md`;
+    n += 1;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function downloadMarkdown(note: { title: string; content: string }) {
+  const name = noteFileName(note, new Set());
   const blob = new Blob([note.content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${name}.md`;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function saveAllNotesToFolder(notes: Array<{ title: string; content: string }>) {
+  if (notes.length === 0) {
+    window.alert("No notes to save.");
+    return;
+  }
+
+  const used = new Set<string>();
+  const files = notes.map((note) => ({ name: noteFileName(note, used), content: note.content ?? "" }));
+
+  // Prefer a real folder picker when available (Chromium/Electron).
+  const picker = (window as unknown as { showDirectoryPicker?: () => Promise<{ getFileHandle: (name: string, opts: { create: boolean }) => Promise<{ createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }> }> }> }).showDirectoryPicker;
+  if (typeof picker === "function") {
+    const dir = await picker();
+    for (const file of files) {
+      const handle = await dir.getFileHandle(file.name, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(new Blob([file.content], { type: "text/markdown;charset=utf-8" }));
+      await writable.close();
+    }
+    return;
+  }
+
+  // Fallback: download a ZIP containing all notes.
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  for (const file of files) zip.file(file.name, file.content);
+  const blob = await zip.generateAsync({ type: "blob" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `job-search-suite-notes-${new Date().toISOString().slice(0, 10)}.zip`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -150,6 +198,20 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
       setDrafts((prev) => ({ ...prev, [saved.id]: { title: saved.title, content: saved.content } }));
       setActiveId(saved.id);
       if (!openIds.includes(saved.id)) setOpenIds((prev) => [...prev, saved.id]);
+    }
+  }
+
+  async function handleSaveAll() {
+    try {
+      await saveAllNotesToFolder(
+        notes.map((n) => ({
+          title: drafts[n.id]?.title ?? n.title,
+          content: drafts[n.id]?.content ?? n.content,
+        })),
+      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      window.alert(error instanceof Error ? error.message : "Could not save notes.");
     }
   }
 
@@ -346,6 +408,16 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 <div className="flex items-center gap-0.5">
                   <button
                     type="button"
+                    onClick={() => void handleSaveAll()}
+                    disabled={notes.length === 0}
+                    title="Save all notes to folder"
+                    aria-label="Save all notes to folder"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+                  >
+                    <FolderDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void createNote()}
                     disabled={busy === "note"}
                     title="New note"
@@ -419,6 +491,15 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 title="Show notes list"
               >
                 <PanelLeftOpen className="h-3.5 w-3.5" /> Notes
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveAll()}
+                disabled={notes.length === 0}
+                className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+                title="Save all notes to folder"
+              >
+                <FolderDown className="h-3.5 w-3.5" /> Save all
               </button>
               <button
                 type="button"

@@ -725,11 +725,11 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
         </div>
       </Card>
 
-      {staticMode && (onExportBackup || onImportBackup || onClearLocalData) && (
+      {(onExportBackup || onImportBackup || onClearLocalData) && (
         <Card className="mt-6 p-6">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Download className="h-4 w-4 text-accent-400" /> Local workspace backup</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Download className="h-4 w-4 text-accent-400" /> Data backup</h2>
           <p className="muted mt-1.5 text-xs">
-            Export profiles, jobs, ATS checks, and settings as JSON. The file contains private resume text, so store it somewhere safe. API keys are never included.
+            Export all profiles, jobs, ATS checks, notes, and settings as JSON. The file contains private resume text, so store it somewhere safe. API keys are never included.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             {onExportBackup && (
