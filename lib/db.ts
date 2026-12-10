@@ -97,9 +97,45 @@ const SCHEMA = `
   );
 `;
 
-const globalForDb = globalThis as unknown as { __jssDbPromise?: Promise<Database> };
+const REQUIRED_TABLES = [
+  "profiles",
+  "jobs",
+  "analyses",
+  "settings",
+  "scraped_jobs",
+  "title_refresh_state",
+  "linkedin_exports",
+  "resume_presets",
+  "notes",
+];
+
+const globalForDb = globalThis as unknown as { __jssDbPromise?: Promise<Database>; __jssSchemaReady?: boolean };
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
+
+function ensureSchema(db: Database): boolean {
+  const tables = new Set(
+    allRows(db, "SELECT name FROM sqlite_master WHERE type = 'table'").map((row) => String(row.name)),
+  );
+  let changed = REQUIRED_TABLES.some((name) => !tables.has(name));
+
+  if (changed) db.run(SCHEMA);
+
+  const columns = allRows(db, "PRAGMA table_info(scraped_jobs)");
+  const addColumnIfMissing = (name: string, definition: string) => {
+    if (!columns.some((column) => column.name === name)) {
+      db.run(`ALTER TABLE scraped_jobs ADD COLUMN ${name} ${definition}`);
+      changed = true;
+    }
+  };
+  addColumnIfMissing("seniority", "TEXT NOT NULL DEFAULT 'unknown'");
+  addColumnIfMissing("salary_min", "REAL");
+  addColumnIfMissing("salary_max", "REAL");
+  addColumnIfMissing("salary_period", "TEXT NOT NULL DEFAULT 'unknown'");
+  addColumnIfMissing("salary_text", "TEXT NOT NULL DEFAULT ''");
+
+  return changed;
+}
 
 function getSql(): Promise<SqlJsStatic> {
   if (!sqlPromise) {
@@ -125,27 +161,30 @@ async function createDb(): Promise<Database> {
       ? new SQL.Database(new Uint8Array(fs.readFileSync(dbPath)))
       : new SQL.Database();
 
-  db.run(SCHEMA);
-
-  const columns = allRows(db, "PRAGMA table_info(scraped_jobs)");
-  const addColumnIfMissing = (name: string, definition: string) => {
-    if (!columns.some((column) => column.name === name)) {
-      db.run(`ALTER TABLE scraped_jobs ADD COLUMN ${name} ${definition}`);
-    }
-  };
-  addColumnIfMissing("seniority", "TEXT NOT NULL DEFAULT 'unknown'");
-  addColumnIfMissing("salary_min", "REAL");
-  addColumnIfMissing("salary_max", "REAL");
-  addColumnIfMissing("salary_period", "TEXT NOT NULL DEFAULT 'unknown'");
-  addColumnIfMissing("salary_text", "TEXT NOT NULL DEFAULT ''");
-
-  persist(db);
+  // Older database files (or a cached dev connection created before a table
+  // existed) can be missing newer tables. Bring the schema up to date before
+  // any query runs so features like notes and resume presets do not fail with
+  // "no such table".
+  if (ensureSchema(db)) persist(db);
   return db;
 }
 
 function getDb(): Promise<Database> {
-  if (!globalForDb.__jssDbPromise) globalForDb.__jssDbPromise = createDb();
-  return globalForDb.__jssDbPromise;
+  if (!globalForDb.__jssDbPromise) {
+    globalForDb.__jssDbPromise = createDb().then((db) => {
+      globalForDb.__jssSchemaReady = true;
+      return db;
+    });
+  }
+  return globalForDb.__jssDbPromise.then((db) => {
+    // Re-check once per process in case the cached connection was created by an
+    // older module version before this schema existed.
+    if (!globalForDb.__jssSchemaReady) {
+      if (ensureSchema(db)) persist(db);
+      globalForDb.__jssSchemaReady = true;
+    }
+    return db;
+  });
 }
 
 function allRows(db: Database, sql: string, params: unknown[] = []): Record<string, any>[] {

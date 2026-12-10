@@ -364,10 +364,20 @@ export type JobSourceId =
   | "adzuna"
   | "usajobs";
 
+export interface CareerTargetLink {
+  label: string;
+  url: string;
+  source?: string;
+  verified?: boolean;
+}
+
 export interface CareerTarget {
   id: string;
   name: string;
   url: string;
+  careerUrl?: string;
+  careerLinks?: CareerTargetLink[];
+  careerCheckedAt?: string;
 }
 
 export interface JobDiscoverySettings {

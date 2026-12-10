@@ -488,6 +488,16 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                     const ok = await saveAppSettings(next);
                     if (ok) await refreshTitles();
                   }}
+                  careerTargets={settings.jobDiscovery.careerTargets}
+                  onSaveCareerTargets={async (targets) => {
+                    const next = { ...settings, jobDiscovery: { ...settings.jobDiscovery, careerTargets: targets } };
+                    const ok = await saveAppSettings(next);
+                    // Refresh leads only when the refresh stays local; never
+                    // trigger feed fetching just because links were saved.
+                    const noFetchRefresh = store.mode === "local" || settings.jobDiscovery.jobBoardSearchEnabled === false;
+                    if (ok && noFetchRefresh) await refreshTitles();
+                    return ok;
+                  }}
                 />
               )}
               {section === "ats" && (

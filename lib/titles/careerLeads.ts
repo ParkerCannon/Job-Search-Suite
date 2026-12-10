@@ -1,5 +1,6 @@
 ﻿import { normalize } from "@/lib/ats/keywords";
 import { buildProfileSignals } from "./signals";
+import { resolveCareerUrl } from "./careerLinks";
 import type { AppSettings, CareerLead, CareerTarget, Profile } from "@/lib/types";
 
 function safeUrl(value: string): string | null {
@@ -66,14 +67,17 @@ export function buildCareerLeads(profile: Profile | null, settings: AppSettings)
   }
 
   for (const target of settings.jobDiscovery.careerTargets as CareerTarget[]) {
-    const url = safeUrl(target.url);
+    const discovered = target.careerUrl || target.careerLinks?.[0]?.url || "";
+    const url = safeUrl(discovered || resolveCareerUrl(target.url));
     if (!url) continue;
     push({
       title: titles[0] || "Career page",
       company: target.name.trim() || hostLabel(url),
       url,
       source: "Target company",
-      reason: "Saved career/company link. Open and review roles that match your resume.",
+      reason: discovered
+        ? "Saved company link. Opens the careers page found by the last scan."
+        : "Saved company link. Opens the locally guessed career page (no fetching or probing).",
       matchedTerms: titles.slice(0, 3),
     });
   }

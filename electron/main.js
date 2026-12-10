@@ -7,6 +7,7 @@ const { app, BrowserWindow, Menu, dialog, session, shell } = require("electron")
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { registerCareerDiscovery } = require("./careerDiscoveryIpc");
 
 const STATIC_PAGE = path.resolve(__dirname, "..", "dist-portable", "index.html");
 const APP_URL = pathToFileURL(STATIC_PAGE).href;
@@ -119,6 +120,7 @@ function createWindow() {
     title: "Job Search Suite",
     backgroundColor: "#080b14",
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -161,6 +163,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     buildMenu();
     configureDownloads();
+    registerCareerDiscovery(APP_URL);
     createWindow();
 
     app.on("activate", () => {

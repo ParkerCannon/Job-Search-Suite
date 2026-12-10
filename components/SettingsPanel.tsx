@@ -18,6 +18,7 @@ import {
   Upload,
 } from "lucide-react";
 import { JOB_SOURCE_META } from "@/lib/jobs/sourceInfo";
+import { mergeCareerTargets } from "@/lib/titles/careerLinks";
 import { DEFAULT_JOB_DISCOVERY_SETTINGS, JOB_SOURCE_IDS } from "@/lib/types";
 import type { AiSettings, AppSettings, JobDiscoverySettings, JobSourceId, ProfileLinksSettings } from "@/lib/types";
 import { Card, SectionHeader } from "./ui";
@@ -63,11 +64,35 @@ const WEIGHT_LABELS: { key: string; label: string; description: string }[] = [
   { key: "achievements", label: "Quantified impact", description: "Numbers, percentages, and action verbs in bullets" },
 ];
 
-const parseList = (value: string): string[] =>
-  value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+const LIST_FIELDS = ["searchKeywords", "greenhouseBoards", "leverBoards", "locationTerms"] as const;
+type ListFieldKey = (typeof LIST_FIELDS)[number];
+
+const LIST_LIMITS: Record<ListFieldKey, { maxItems: number; maxLength: number }> = {
+  searchKeywords: { maxItems: 40, maxLength: 60 },
+  greenhouseBoards: { maxItems: 40, maxLength: 60 },
+  leverBoards: { maxItems: 40, maxLength: 60 },
+  locationTerms: { maxItems: 30, maxLength: 60 },
+};
+
+// Keep the raw text while someone types (so spaces and commas are not stripped)
+// and only clean it up on blur or save.
+const sanitizeList = (value: string, key: ListFieldKey): string[] => {
+  const { maxItems, maxLength } = LIST_LIMITS[key];
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const raw of value.split(/[,\n]/)) {
+    const item = raw.replace(/\s+/g, " ").trim().slice(0, maxLength);
+    if (!item) continue;
+    const dedupeKey = item.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    items.push(item);
+    if (items.length >= maxItems) break;
+  }
+  return items;
+};
+
+const formatList = (items: string[] | undefined): string => (items ?? []).join(", ");
 
 const formatCareerTargets = (targets: { name: string; url: string }[] = []): string =>
   targets.map((t) => (t.name ? `${t.name} | ${t.url}` : t.url)).join("\n");
@@ -105,10 +130,46 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
   const total = Object.values(draft.weights).reduce((a, b) => a + b, 0);
   const discovery = draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS;
   const [careerTargetsText, setCareerTargetsText] = useState(formatCareerTargets(discovery.careerTargets ?? []));
+  const [listText, setListText] = useState<Record<ListFieldKey, string>>(() => ({
+    searchKeywords: formatList(discovery.searchKeywords),
+    greenhouseBoards: formatList(discovery.greenhouseBoards),
+    leverBoards: formatList(discovery.leverBoards),
+    locationTerms: formatList(discovery.locationTerms),
+  }));
 
   useEffect(() => {
     saveLinksRef.current = onSaveProfileLinks;
   }, [onSaveProfileLinks]);
+
+  // Pick up list/career values set elsewhere (for example keywords filled from
+  // the LinkedIn dashboard) without overwriting a field being edited.
+  useEffect(() => {
+    const incoming = settings.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS;
+    const activeId = typeof document === "undefined" ? "" : document.activeElement?.id;
+
+    if (activeId !== "discovery-career-targets") {
+      setCareerTargetsText((current) => {
+        const formattedIncoming = formatCareerTargets(incoming.careerTargets ?? []);
+        return formatCareerTargets(parseCareerTargets(current)) === formattedIncoming ? current : formattedIncoming;
+      });
+    }
+
+    setListText((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const key of LIST_FIELDS) {
+        if (activeId === `discovery-${key}`) continue;
+        const incomingItems = incoming[key] ?? [];
+        if (sanitizeList(current[key], key).join("\u0000") === incomingItems.join("\u0000")) continue;
+        const formatted = formatList(incomingItems);
+        if (formatted !== current[key]) {
+          next[key] = formatted;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [settings]);
 
   const flushLinks = useCallback(() => {
     if (linkTimerRef.current) {
@@ -213,18 +274,44 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
     pendingLinksRef.current = nextLinks;
     flushLinks();
   };
+  const setListRaw = (key: ListFieldKey, value: string) =>
+    setListText((current) => ({ ...current, [key]: value }));
+  const commitList = (key: ListFieldKey) => {
+    const sanitized = sanitizeList(listText[key], key);
+    setListText((current) => ({ ...current, [key]: formatList(sanitized) }));
+    setDiscovery({ [key]: sanitized } as Partial<JobDiscoverySettings>);
+  };
   async function saveAll() {
     if (linkTimerRef.current) {
       clearTimeout(linkTimerRef.current);
       linkTimerRef.current = null;
     }
     const normalizedLinks = normalizeProfileLinks(linksRef.current);
-    const parsedCareerTargets = parseCareerTargets(careerTargetsText);
-    const next = { ...draft, profileLinks: normalizedLinks, jobDiscovery: { ...(draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS), careerTargets: parsedCareerTargets } };
+    const savedCareerTargets = (settings.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS).careerTargets ?? [];
+    const parsedCareerTargets = mergeCareerTargets(savedCareerTargets, parseCareerTargets(careerTargetsText));
+    const parsedLists = LIST_FIELDS.reduce(
+      (acc, key) => ({ ...acc, [key]: sanitizeList(listText[key], key) }),
+      {} as Record<ListFieldKey, string[]>,
+    );
+    const next = {
+      ...draft,
+      profileLinks: normalizedLinks,
+      jobDiscovery: {
+        ...(draft.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS),
+        ...parsedLists,
+        careerTargets: parsedCareerTargets,
+      },
+    };
     linksRef.current = normalizedLinks;
     pendingLinksRef.current = null;
     setDraft(next);
     setCareerTargetsText(formatCareerTargets(parsedCareerTargets));
+    setListText({
+      searchKeywords: formatList(parsedLists.searchKeywords),
+      greenhouseBoards: formatList(parsedLists.greenhouseBoards),
+      leverBoards: formatList(parsedLists.leverBoards),
+      locationTerms: formatList(parsedLists.locationTerms),
+    });
     await saveChainRef.current.catch(() => {});
     const saved = await onSave(next);
     if (saved === false) {
@@ -378,14 +465,18 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
           <p className="mt-1 text-[11px] text-slate-500">A target role gives the title ranking a strong signal, even if your resume uses different wording.</p>
         </div>
         <div className="mt-5 max-w-xl">
-          <label className="label">Search keywords for title discovery (optional)</label>
+          <label className="label" htmlFor="discovery-searchKeywords">Search keywords for title discovery (optional)</label>
           <input
+            id="discovery-searchKeywords"
             className="input"
-            value={discovery.searchKeywords.join(", ")}
-            onChange={(e) => setDiscovery({ searchKeywords: parseList(e.target.value) })}
+            value={listText.searchKeywords}
+            onChange={(e) => setListRaw("searchKeywords", e.target.value)}
+            onBlur={() => commitList("searchKeywords")}
             placeholder="production, coordinator, print, operator"
+            autoComplete="off"
           />
           <p className="mt-1 text-[11px] text-slate-500">
+            Separate terms with commas. {sanitizeList(listText.searchKeywords, "searchKeywords").length}/{LIST_LIMITS.searchKeywords.maxItems} used.
             The LinkedIn Dashboard can fill this from your search history. These terms are only sent to public feeds when you enable a keyword-based source.
           </p>
         </div>
@@ -529,34 +620,49 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
 
         <div className="mt-6 grid gap-5 lg:grid-cols-3">
           <div>
-            <label className="label">Greenhouse board tokens</label>
+            <label className="label" htmlFor="discovery-greenhouseBoards">Greenhouse board tokens</label>
             <input
+              id="discovery-greenhouseBoards"
               className="input"
-              value={discovery.greenhouseBoards.join(", ")}
-              onChange={(e) => setDiscovery({ greenhouseBoards: parseList(e.target.value) })}
+              value={listText.greenhouseBoards}
+              onChange={(e) => setListRaw("greenhouseBoards", e.target.value)}
+              onBlur={() => commitList("greenhouseBoards")}
               placeholder="stripe, figma"
+              autoComplete="off"
             />
-            <p className="mt-1 text-[11px] text-slate-500">The subdomain in a Greenhouse careers URL.</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              The subdomain in a Greenhouse careers URL. {sanitizeList(listText.greenhouseBoards, "greenhouseBoards").length}/{LIST_LIMITS.greenhouseBoards.maxItems} used.
+            </p>
           </div>
           <div>
-            <label className="label">Lever board tokens</label>
+            <label className="label" htmlFor="discovery-leverBoards">Lever board tokens</label>
             <input
+              id="discovery-leverBoards"
               className="input"
-              value={discovery.leverBoards.join(", ")}
-              onChange={(e) => setDiscovery({ leverBoards: parseList(e.target.value) })}
+              value={listText.leverBoards}
+              onChange={(e) => setListRaw("leverBoards", e.target.value)}
+              onBlur={() => commitList("leverBoards")}
               placeholder="company-name"
+              autoComplete="off"
             />
-            <p className="mt-1 text-[11px] text-slate-500">The company slug in a Lever careers URL.</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              The company slug in a Lever careers URL. {sanitizeList(listText.leverBoards, "leverBoards").length}/{LIST_LIMITS.leverBoards.maxItems} used.
+            </p>
           </div>
           <div>
-            <label className="label">Location terms (optional)</label>
+            <label className="label" htmlFor="discovery-locationTerms">Location terms (optional)</label>
             <input
+              id="discovery-locationTerms"
               className="input"
-              value={discovery.locationTerms.join(", ")}
-              onChange={(e) => setDiscovery({ locationTerms: parseList(e.target.value) })}
+              value={listText.locationTerms}
+              onChange={(e) => setListRaw("locationTerms", e.target.value)}
+              onBlur={() => commitList("locationTerms")}
               placeholder="remote, new york, us"
+              autoComplete="off"
             />
-            <p className="mt-1 text-[11px] text-slate-500">Only listings matching these terms are ranked.</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Only listings matching these terms are ranked. {sanitizeList(listText.locationTerms, "locationTerms").length}/{LIST_LIMITS.locationTerms.maxItems} used.
+            </p>
           </div>
         </div>
 
@@ -592,15 +698,23 @@ export default function SettingsPanel({ settings, busy, onSave, onSaveProfileLin
         </div>
 
         <div className="mt-5">
-          <label className="label">Target company career links (optional)</label>
+          <label className="label" htmlFor="discovery-career-targets">Target company career links (optional)</label>
           <textarea
+            id="discovery-career-targets"
             className="input min-h-[110px] font-mono text-xs leading-5"
             value={careerTargetsText}
             onChange={(e) => setCareerTargetsText(e.target.value)}
-            onBlur={() => setDiscovery({ careerTargets: parseCareerTargets(careerTargetsText) })}
+            onBlur={() =>
+              setDiscovery({
+                careerTargets: mergeCareerTargets(
+                  (settings.jobDiscovery ?? DEFAULT_JOB_DISCOVERY_SETTINGS).careerTargets ?? [],
+                  parseCareerTargets(careerTargetsText),
+                ),
+              })
+            }
             placeholder={"Acme Corp | https://acme.com/careers\nhttps://boards.greenhouse.io/example"}
           />
-          <p className="mt-1 text-[11px] text-slate-500">One per line: <span className="text-slate-400">Company Name | https://...</span>. Saved locally and shown as redirect links in Job titles. The app does not fetch or probe these URLs.</p>
+          <p className="mt-1 text-[11px] text-slate-500">One per line: <span className="text-slate-400">Company Name | https://...</span>. Saved locally and shown as redirect links in Job titles. Use the Find careers button there to scan a site&apos;s homepage, robots.txt, and sitemap; this field itself never probes.</p>
         </div>
 
         <div className="mt-5 flex gap-3 rounded-xl border border-mint-500/20 bg-mint-500/[0.05] p-3.5">

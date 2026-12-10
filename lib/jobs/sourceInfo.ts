@@ -1,6 +1,8 @@
 import {
   DEFAULT_JOB_DISCOVERY_SETTINGS,
   JOB_SOURCE_IDS,
+  type CareerTarget,
+  type CareerTargetLink,
   type JobDiscoverySettings,
   type JobSourceId,
   type JobSourceInfo,
@@ -75,7 +77,25 @@ const stringList = (value: unknown, limit = 30): string[] =>
         .slice(0, limit)
     : [];
 
-function normalizeCareerTargets(value: unknown): { id: string; name: string; url: string }[] {
+function normalizeCareerLinkList(value: unknown): CareerTargetLink[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .map((item) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      let url = typeof row.url === "string" ? row.url.trim() : "";
+      if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+      if (!/^https?:\/\//i.test(url)) return null;
+      const label = typeof row.label === "string" ? row.label.trim().slice(0, 80) : "";
+      const source = typeof row.source === "string" ? row.source.trim().slice(0, 60) : "";
+      const link: CareerTargetLink = { label: label || "Careers", url, verified: row.verified === true };
+      if (source) link.source = source;
+      return link;
+    })
+    .filter((item): item is CareerTargetLink => Boolean(item))
+    .slice(0, 8);
+}
+
+function normalizeCareerTargets(value: unknown): CareerTarget[] {
   if (!Array.isArray(value)) return [];
   return value
     .map((item) => {
@@ -84,9 +104,25 @@ function normalizeCareerTargets(value: unknown): { id: string; name: string; url
       let url = typeof row.url === "string" ? row.url.trim() : "";
       if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
       const id = typeof row.id === "string" && row.id.trim() ? row.id.trim() : `${name}|${url}`;
-      return name || url ? { id, name, url } : null;
+      if (!name && !url) return null;
+
+      const target: CareerTarget = { id, name, url };
+
+      let careerUrl = typeof row.careerUrl === "string" ? row.careerUrl.trim() : "";
+      if (careerUrl && !/^[a-z][a-z0-9+.-]*:/i.test(careerUrl)) careerUrl = `https://${careerUrl}`;
+      if (/^https?:\/\//i.test(careerUrl)) target.careerUrl = careerUrl;
+
+      const careerLinks = normalizeCareerLinkList(row.careerLinks);
+      // Keep an explicitly saved empty list so the UI can tell a scan ran and
+      // found nothing apart from data that was never scanned.
+      if (careerLinks) target.careerLinks = careerLinks;
+
+      const checkedAt = typeof row.careerCheckedAt === "string" ? row.careerCheckedAt.trim() : "";
+      if (checkedAt && !Number.isNaN(new Date(checkedAt).getTime())) target.careerCheckedAt = checkedAt;
+
+      return target;
     })
-    .filter((item): item is { id: string; name: string; url: string } => Boolean(item))
+    .filter((item): item is CareerTarget => Boolean(item))
     .slice(0, 100);
 }
 
