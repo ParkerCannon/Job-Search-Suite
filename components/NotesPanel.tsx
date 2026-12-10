@@ -85,7 +85,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
-  const [previewNotes, setPreviewNotes] = useState<Record<string, boolean>>({});
+  const [previewMode, setPreviewMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(true);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const openNotes = useMemo(() => openIds.map((id) => notes.find((n) => n.id === id)).filter(Boolean) as Note[], [openIds, notes]);
   const activeNote = notes.find((n) => n.id === activeId) ?? openNotes[0] ?? null;
   const activeDraft = activeNote ? drafts[activeNote.id] ?? { title: activeNote.title, content: activeNote.content } : null;
-  const previewing = activeNote ? previewNotes[activeNote.id] ?? false : false;
+  const previewing = previewMode;
 
   useEffect(() => {
     if (!renamingId) return;
@@ -131,8 +131,8 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
     setActiveId((cur) => (cur === id ? null : cur));
   }
 
-  function setPreview(id: string, value: boolean) {
-    setPreviewNotes((prev) => ({ ...prev, [id]: value }));
+  function setPreview(_id: string, value: boolean) {
+    setPreviewMode(value);
   }
 
   async function createNote() {
