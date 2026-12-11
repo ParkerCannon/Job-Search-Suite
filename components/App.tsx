@@ -281,6 +281,20 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
     [store],
   );
 
+  async function removeCareerTarget(id: string): Promise<boolean> {
+    if (!settings) return false;
+    const existing = settings.jobDiscovery?.careerTargets ?? [];
+    const nextTargets = existing.filter((t) => t.id !== id);
+    if (nextTargets.length === existing.length) return false;
+    return saveAppSettings({
+      ...settings,
+      jobDiscovery: {
+        ...settings.jobDiscovery,
+        careerTargets: nextTargets,
+      },
+    });
+  }
+
   async function addCareerTarget(name: string, url: string): Promise<boolean> {
     if (!settings) {
       notify("Settings are still loading.", true);
@@ -562,6 +576,7 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   profileLinks={settings.profileLinks}
                   careerTargets={settings.jobDiscovery?.careerTargets ?? []}
                   onAddCareerTarget={addCareerTarget}
+                  onRemoveCareerTarget={removeCareerTarget}
                 />
               )}
               {section === "settings" && (

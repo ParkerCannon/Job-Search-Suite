@@ -47,6 +47,7 @@ type Props = {
   profileLinks?: ProfileLinksSettings;
   careerTargets?: CareerTarget[];
   onAddCareerTarget?: (name: string, url: string) => Promise<boolean>;
+  onRemoveCareerTarget?: (id: string) => Promise<boolean>;
 };
 
 type Selection = { start: number; end: number };
@@ -142,7 +143,7 @@ function normalizeExternalUrl(value: string | undefined): string {
   return `https://${raw.replace(/^\/+/, "")}`;
 }
 
-export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false, profileLinks, careerTargets = [], onAddCareerTarget }: Props) {
+export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false, profileLinks, careerTargets = [], onAddCareerTarget, onRemoveCareerTarget }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
@@ -532,18 +533,33 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 if (!href) return null;
                 const label = target.name?.trim() || (() => { try { return new URL(href).hostname.replace(/^www\./, ""); } catch { return "Career page"; } })();
                 return (
-                  <a
+                  <div
                     key={target.id || href}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200"
-                    title={href}
+                    className="inline-flex items-center rounded-md border border-white/[0.08] bg-white/[0.03] text-[11px] text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10"
                   >
-                    <Link2 className="h-3 w-3 text-slate-500" />
-                    <span className="max-w-[220px] truncate">{label}</span>
-                    <ExternalLink className="h-3 w-3 opacity-60" />
-                  </a>
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 hover:text-accent-200"
+                      title={href}
+                    >
+                      <Link2 className="h-3 w-3 text-slate-500" />
+                      <span className="max-w-[220px] truncate">{label}</span>
+                      <ExternalLink className="h-3 w-3 opacity-60" />
+                    </a>
+                    {onRemoveCareerTarget && (
+                      <button
+                        type="button"
+                        onClick={() => void onRemoveCareerTarget(target.id)}
+                        className="inline-flex h-full items-center self-stretch border-l border-white/[0.06] px-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                        title={`Remove ${label}`}
+                        aria-label={`Remove ${label}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 );
               })
             )}
