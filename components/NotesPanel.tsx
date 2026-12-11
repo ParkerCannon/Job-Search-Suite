@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Bold,
+  BriefcaseBusiness,
   ChevronDown,
   ChevronRight,
   Code,
   Download,
+  ExternalLink,
   Eye,
   FolderDown,
   Heading1,
@@ -15,6 +17,7 @@ import {
   Heading3,
   Italic,
   Link2,
+  Linkedin,
   List,
   ListChecks,
   ListOrdered,
@@ -33,7 +36,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Note } from "@/lib/types";
+import type { CareerTarget, Note, ProfileLinksSettings } from "@/lib/types";
 
 type Props = {
   notes: Note[];
@@ -41,6 +44,9 @@ type Props = {
   onSave: (note: { id?: string; title: string; content: string }) => Promise<Note | null>;
   onDelete: (id: string) => Promise<void>;
   fullPage?: boolean;
+  profileLinks?: ProfileLinksSettings;
+  careerTargets?: CareerTarget[];
+  onAddCareerTarget?: (name: string, url: string) => Promise<boolean>;
 };
 
 type Selection = { start: number; end: number };
@@ -129,7 +135,14 @@ function Divider() {
 
 const TABLE_SNIPPET = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |";
 
-export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false }: Props) {
+function normalizeExternalUrl(value: string | undefined): string {
+  const raw = (value ?? "").trim();
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://${raw.replace(/^\/+/, "")}`;
+}
+
+export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false, profileLinks, careerTargets = [], onAddCareerTarget }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
@@ -138,6 +151,10 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const [toolsOpen, setToolsOpen] = useState(true);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [addingCareer, setAddingCareer] = useState(false);
+  const [careerName, setCareerName] = useState("");
+  const [careerUrl, setCareerUrl] = useState("");
+  const [careerBusy, setCareerBusy] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingSelection = useRef<{ id: string } & Selection | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -394,8 +411,146 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
     }
   }
 
+  const linkedinUrl = normalizeExternalUrl(profileLinks?.linkedin);
+  const indeedUrl = normalizeExternalUrl(profileLinks?.indeed);
+  const profileButtonBase = "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition";
+  const profileButtonOn = "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200";
+  const profileButtonOff = "border-white/[0.05] bg-white/[0.02] text-slate-600 cursor-not-allowed";
+
+  async function submitCareerTarget() {
+    const name = careerName.trim();
+    const url = careerUrl.trim();
+    if (!url) {
+      window.alert("Enter a company career page URL.");
+      return;
+    }
+    if (!onAddCareerTarget) return;
+    setCareerBusy(true);
+    try {
+      const ok = await onAddCareerTarget(name, url);
+      if (ok) {
+        setCareerName("");
+        setCareerUrl("");
+        setAddingCareer(false);
+      }
+    } finally {
+      setCareerBusy(false);
+    }
+  }
+
   return (
     <div className={fullPage ? "flex min-h-[calc(100vh-6rem)] flex-col" : undefined}>
+      <div className="mb-4 flex flex-col items-start gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {linkedinUrl ? (
+            <a href={linkedinUrl} target="_blank" rel="noreferrer noopener" className={`${profileButtonBase} ${profileButtonOn}`} title="Open LinkedIn profile">
+              <Linkedin className="h-3.5 w-3.5" />
+              LinkedIn
+              <ExternalLink className="h-3 w-3 opacity-60" />
+            </a>
+          ) : (
+            <span className={`${profileButtonBase} ${profileButtonOff}`} title="Set your LinkedIn URL in Settings">
+              <Linkedin className="h-3.5 w-3.5" />
+              LinkedIn
+            </span>
+          )}
+          {indeedUrl ? (
+            <a href={indeedUrl} target="_blank" rel="noreferrer noopener" className={`${profileButtonBase} ${profileButtonOn}`} title="Open Indeed profile">
+              <BriefcaseBusiness className="h-3.5 w-3.5" />
+              Indeed
+              <ExternalLink className="h-3 w-3 opacity-60" />
+            </a>
+          ) : (
+            <span className={`${profileButtonBase} ${profileButtonOff}`} title="Set your Indeed URL in Settings">
+              <BriefcaseBusiness className="h-3.5 w-3.5" />
+              Indeed
+            </span>
+          )}
+        </div>
+
+        <div className="flex w-full flex-col items-start gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-500">Company career pages</span>
+            <button
+              type="button"
+              onClick={() => setAddingCareer((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200"
+            >
+              <Plus className="h-3 w-3" />
+              Add career page
+            </button>
+          </div>
+
+          {addingCareer && (
+            <div className="flex w-full max-w-2xl flex-wrap items-end gap-2 rounded-lg border border-white/[0.07] bg-ink-900/40 p-2.5">
+              <label className="min-w-[180px] flex-1">
+                <span className="mb-1 block text-[10px] text-slate-500">Company name</span>
+                <input
+                  value={careerName}
+                  onChange={(e) => setCareerName(e.target.value)}
+                  className="w-full rounded-md border border-white/[0.08] bg-ink-900/80 px-2.5 py-1.5 text-[12px] text-slate-200 outline-none focus:border-accent-500/40"
+                  placeholder="Acme"
+                />
+              </label>
+              <label className="min-w-[240px] flex-[2]">
+                <span className="mb-1 block text-[10px] text-slate-500">Career page URL</span>
+                <input
+                  value={careerUrl}
+                  onChange={(e) => setCareerUrl(e.target.value)}
+                  className="w-full rounded-md border border-white/[0.08] bg-ink-900/80 px-2.5 py-1.5 text-[12px] text-slate-200 outline-none focus:border-accent-500/40"
+                  placeholder="https://acme.com/careers"
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submitCareerTarget(); } }}
+                />
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void submitCareerTarget()}
+                  disabled={careerBusy || !onAddCareerTarget}
+                  className="inline-flex items-center gap-1 rounded-md border border-accent-500/30 bg-accent-500/10 px-2.5 py-1.5 text-[11px] font-medium text-accent-200 transition hover:bg-accent-500/20 disabled:opacity-50"
+                >
+                  <Save className="h-3 w-3" />
+                  {careerBusy ? "Saving..." : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAddingCareer(false); setCareerName(""); setCareerUrl(""); }}
+                  className="inline-flex items-center rounded-md border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-slate-400 transition hover:bg-white/[0.05] hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {careerTargets.length === 0 ? (
+              <span className="text-[11px] text-slate-500">No company career pages saved.</span>
+            ) : (
+              careerTargets.map((target) => {
+                const href = normalizeExternalUrl(target.careerUrl || target.url);
+                if (!href) return null;
+                const label = target.name?.trim() || (() => { try { return new URL(href).hostname.replace(/^www\./, ""); } catch { return "Career page"; } })();
+                return (
+                  <a
+                    key={target.id || href}
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200"
+                    title={href}
+                  >
+                    <Link2 className="h-3 w-3 text-slate-500" />
+                    <span className="max-w-[220px] truncate">{label}</span>
+                    <ExternalLink className="h-3 w-3 opacity-60" />
+                  </a>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className={fullPage ? "flex min-h-[calc(100vh-6rem)] flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-ink-900/20" : "mt-6 overflow-hidden rounded-xl border border-white/[0.06] bg-ink-900/20"}>
         <div className={`flex flex-1 ${sidebarOpen ? "flex-col lg:flex-row" : "flex-col"}`}>
           {sidebarOpen ? (

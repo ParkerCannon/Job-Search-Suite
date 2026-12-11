@@ -29,7 +29,7 @@ type Props = {
   linkedin: LinkedInExportSnapshot | null;
   busy: string | null;
   onImport: (files: File[], text: string) => Promise<void>;
-  onNavigate: (section: "overview" | "profile" | "jobs" | "titles" | "ats" | "settings") => void;
+  onNavigate: (section: "overview" | "jobs" | "ats" | "notes" | "settings") => void;
 };
 
 export default function Overview({ profiles, jobs, analyses, settings, linkedin, busy, onImport, onNavigate }: Props) {
@@ -205,7 +205,7 @@ export default function Overview({ profiles, jobs, analyses, settings, linkedin,
                 : "Pick a job description and see where you stand."}
           </p>
           <button
-            onClick={() => onNavigate(!profileReady ? "profile" : jobs.length === 0 ? "jobs" : "ats")}
+            onClick={() => onNavigate(!profileReady ? "jobs" : jobs.length === 0 ? "jobs" : "ats")}
             className="btn-primary mt-5"
           >
             {!profileReady ? "Open profile" : jobs.length === 0 ? "Add a job" : "Run ATS check"}

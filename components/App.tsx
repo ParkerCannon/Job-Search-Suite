@@ -1,13 +1,11 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import {
   BriefcaseBusiness,
-  FileText,
   LayoutDashboard,
   Loader2,
   ScanSearch,
-  Search,
   Settings as SettingsIcon,
   Sparkles,
   StickyNote,
@@ -28,23 +26,20 @@ import type {
   StoredProfile,
   TitlesPayload,
 } from "@/lib/types";
+import { mergeCareerTargets, normalizeCompanyUrl } from "@/lib/titles/careerLinks";
 import { serverStore } from "@/lib/store/server";
 import type { AppStore } from "@/lib/store/contract";
 import Overview from "./Overview";
-import ProfileWorkspace from "./ProfileWorkspace";
 import JobManager from "./JobManager";
-import TitleRecommendations from "./TitleRecommendations";
 import AtsPanel from "./AtsPanel";
 import SettingsPanel from "./SettingsPanel";
 import NotesPanel from "./NotesPanel";
 
-type Section = "overview" | "profile" | "jobs" | "titles" | "ats" | "notes" | "settings";
+type Section = "overview" | "jobs" | "ats" | "notes" | "settings";
 
 const NAV: { id: Section; label: string; icon: typeof LayoutDashboard; hint: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, hint: "Your workspace" },
-  { id: "profile", label: "Profile", icon: FileText, hint: "Working profile" },
-  { id: "jobs", label: "Job descriptions", icon: BriefcaseBusiness, hint: "Paste & analyze" },
-  { id: "titles", label: "Job titles", icon: Search, hint: "Discover target roles" },
+  { id: "jobs", label: "Edit Resume", icon: BriefcaseBusiness, hint: "make changes fast" },
   { id: "ats", label: "ATS check", icon: ScanSearch, hint: "Score + LinkedIn" },
   { id: "notes", label: "Notes", icon: StickyNote, hint: "Markdown notes" },
   { id: "settings", label: "Settings", icon: SettingsIcon, hint: "AI & sources" },
@@ -286,6 +281,33 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
     [store],
   );
 
+  async function addCareerTarget(name: string, url: string): Promise<boolean> {
+    if (!settings) {
+      notify("Settings are still loading.", true);
+      return false;
+    }
+    const normalized = normalizeCompanyUrl(url);
+    if (!normalized) {
+      notify("Enter a valid company URL (http/https).", true);
+      return false;
+    }
+    const existing = settings.jobDiscovery?.careerTargets ?? [];
+    const exists = existing.some((t) => (normalizeCompanyUrl(t.url) ?? t.url.trim().toLowerCase()) === normalized.toLowerCase());
+    if (exists) {
+      notify("That company career page is already saved.", true);
+      return false;
+    }
+    const nextTarget = { id: `company-${Date.now()}`, name: name.trim().slice(0, 80), url: normalized };
+    const nextTargets = mergeCareerTargets(existing, [...existing, nextTarget]);
+    return saveAppSettings({
+      ...settings,
+      jobDiscovery: {
+        ...settings.jobDiscovery,
+        careerTargets: nextTargets,
+      },
+    });
+  }
+
   async function saveResumePreset(name: string, profile: Profile, id?: string) {
     setBusy("preset");
     try {
@@ -441,14 +463,6 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onNavigate={setSection}
                 />
               )}
-              {section === "profile" && (
-                <ProfileWorkspace
-                  profiles={profiles}
-                  busy={busy}
-                  onSave={saveActiveProfile}
-                  onReset={resetProfile}
-                />
-              )}
               {section === "jobs" && (
                 <JobManager
                   jobs={jobs}
@@ -463,41 +477,11 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                     setSection("ats");
                     void runAnalysis(jobId, "active");
                   }}
-                  onNavigateTitles={() => setSection("titles")}
                   pdfPageMode={settings.pdfPageMode}
                   onPdfPageModeChange={(mode) => void saveAppSettings({ ...settings, pdfPageMode: mode })}
                   resumePresets={resumePresets}
                   onSaveResumePreset={saveResumePreset}
                   onDeleteResumePreset={deleteResumePreset}
-                />
-              )}
-              {section === "titles" && settings && (
-                <TitleRecommendations
-                  data={titles}
-                  profiles={profiles}
-                  busy={busy}
-                  onRefresh={refreshTitles}
-                  onClear={clearTitles}
-                  onNavigateSettings={() => setSection("settings")}
-                  onNavigateProfile={() => setSection("profile")}
-                  onNavigateJobs={() => setSection("jobs")}
-                  staticMode={store.mode === "local"}
-                  jobBoardSearchEnabled={settings.jobDiscovery.jobBoardSearchEnabled !== false}
-                  onToggleJobBoardSearch={async (enabled) => {
-                    const next = { ...settings, jobDiscovery: { ...settings.jobDiscovery, jobBoardSearchEnabled: enabled } };
-                    const ok = await saveAppSettings(next);
-                    if (ok) await refreshTitles();
-                  }}
-                  careerTargets={settings.jobDiscovery.careerTargets}
-                  onSaveCareerTargets={async (targets) => {
-                    const next = { ...settings, jobDiscovery: { ...settings.jobDiscovery, careerTargets: targets } };
-                    const ok = await saveAppSettings(next);
-                    // Refresh leads only when the refresh stays local; never
-                    // trigger feed fetching just because links were saved.
-                    const noFetchRefresh = store.mode === "local" || settings.jobDiscovery.jobBoardSearchEnabled === false;
-                    if (ok && noFetchRefresh) await refreshTitles();
-                    return ok;
-                  }}
                 />
               )}
               {section === "ats" && (
@@ -512,14 +496,23 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   onDeleteAnalysis={removeAnalysis}
                   onClearAnalyses={clearAnalyses}
                   onNavigateJobs={() => setSection("jobs")}
-                  onNavigateProfile={() => setSection("profile")}
+                  onNavigateProfile={() => setSection("overview")}
                   onImportProfile={async (files, text) => { await importProfile(files, text); }}
                   onClearLinkedIn={clearLinkedInExport}
                   onApplyIntent={applyIntent}
                 />
               )}
               {section === "notes" && (
-                <NotesPanel notes={notes} busy={busy} onSave={saveNote} onDelete={deleteNote} fullPage />
+                <NotesPanel
+                  notes={notes}
+                  busy={busy}
+                  onSave={saveNote}
+                  onDelete={deleteNote}
+                  fullPage
+                  profileLinks={settings.profileLinks}
+                  careerTargets={settings.jobDiscovery?.careerTargets ?? []}
+                  onAddCareerTarget={addCareerTarget}
+                />
               )}
               {section === "settings" && (
                 <SettingsPanel
@@ -587,3 +580,5 @@ function StatusRow({ ok, label }: { ok: boolean; label: string }) {
     </div>
   );
 }
+
+

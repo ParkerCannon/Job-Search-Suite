@@ -12,9 +12,9 @@ import {
   FileText,
   Link2,
   Loader2,
+  Pencil,
   Save,
   ScanSearch,
-  Search,
   Sparkles,
   Trash2,
   X,
@@ -37,7 +37,6 @@ type Props = {
   onSaveProfile: (profile: Profile) => Promise<void>;
   onAnalyzeKeywords: (rawText: string, source: ProfileSource) => Promise<KeywordAnalysis>;
   onAnalyze: (jobId: string) => void;
-  onNavigateTitles: () => void;
   pdfPageMode: PdfPageMode;
   onPdfPageModeChange: (mode: PdfPageMode) => void;
   resumePresets: ResumePreset[];
@@ -56,7 +55,7 @@ function formatPdfFontSize(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
-export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onClearJobs, onSaveProfile, onAnalyzeKeywords, onAnalyze, onNavigateTitles, pdfPageMode, onPdfPageModeChange, resumePresets, onSaveResumePreset, onDeleteResumePreset }: Props) {
+export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onClearJobs, onSaveProfile, onAnalyzeKeywords, onAnalyze, pdfPageMode, onPdfPageModeChange, resumePresets, onSaveResumePreset, onDeleteResumePreset }: Props) {
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
   const [rawText, setRawText] = useState("");
@@ -265,6 +264,16 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
     setSelectedPresetId("");
   }
 
+  async function renamePreset() {
+    if (!selectedPresetId) return;
+    const preset = resumePresets.find((p) => p.id === selectedPresetId);
+    if (!preset) return;
+    const name = window.prompt("Rename preset:", preset.name);
+    if (!name?.trim() || name.trim() === preset.name) return;
+    const saved = await onSaveResumePreset(name.trim(), preset.profile, preset.id);
+    if (saved) setSelectedPresetId(saved.id);
+  }
+
   async function exportResume(fontSize: number, marginInches: number) {
     setExportingPdf(true);
     try {
@@ -291,9 +300,6 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
             <FileText className="h-4 w-4 text-accent-400" /> Job description
           </h2>
           <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-ghost text-xs" onClick={onNavigateTitles} title="Discover titles from current public job feeds">
-              <Search className="h-3.5 w-3.5 text-accent-400" /> Find job titles
-            </button>
             {jobs.length > 0 && (
               <div className="flex items-center gap-2">
                 <button
@@ -438,7 +444,8 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
                 if (!id) { setSelectedPresetId(""); return; }
                 loadPreset(id);
               }}
-              title="Load a saved resume preset"
+              onDoubleClick={() => { if (selectedPresetId) void renamePreset(); }}
+              title="Load a saved resume preset (double-click selected preset to rename)"
             >
               <option value="">Resume presets…</option>
               {resumePresets.map((p) => (
@@ -450,9 +457,14 @@ export default function JobManager({ jobs, profiles, busy, onAdd, onDelete, onCl
               Save preset
             </button>
             {selectedPresetId && (
-              <button className="btn-ghost text-xs text-rose-300/80 hover:text-rose-300" onClick={() => void deletePreset()} disabled={busy === "preset"} title="Delete selected preset">
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <>
+                <button className="btn-ghost text-xs" onClick={() => void renamePreset()} disabled={busy === "preset"} title="Rename selected preset">
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button className="btn-ghost text-xs text-rose-300/80 hover:text-rose-300" onClick={() => void deletePreset()} disabled={busy === "preset"} title="Delete selected preset">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
             )}
             <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.02] p-1" role="group" aria-label="PDF length">
               <button
