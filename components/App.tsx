@@ -297,7 +297,57 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
       notify("That company career page is already saved.", true);
       return false;
     }
-    const nextTarget = { id: `company-${Date.now()}`, name: name.trim().slice(0, 80), url: normalized };
+
+    const nextTarget: import("@/lib/types").CareerTarget = {
+      id: `company-${Date.now()}`,
+      name: name.trim().slice(0, 80),
+      url: normalized,
+    };
+
+    // Probe for a careers page (same behavior as the old Find careers flow).
+    // If probing fails or is unavailable, keep the homepage URL as fallback.
+    try {
+      const bridge = typeof window === "undefined" ? undefined : (window as unknown as { jobSearchSuite?: { discoverCareers?: (url: string) => Promise<unknown> } }).jobSearchSuite;
+      let payload: { links?: unknown; checkedAt?: unknown; error?: unknown } = {};
+      if (bridge?.discoverCareers) {
+        const result = await bridge.discoverCareers(normalized);
+        payload = result && typeof result === "object" ? (result as typeof payload) : {};
+      } else {
+        const response = await fetch("/api/careers/discover", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: normalized }),
+        });
+        payload = (await response.json().catch(() => ({}))) as typeof payload;
+        if (!response.ok) {
+          // fall back silently to homepage; user action still saves
+          payload = {};
+        }
+      }
+
+      const rawLinks = Array.isArray(payload.links) ? payload.links : [];
+      const links: { label: string; url: string; source?: string; verified?: boolean }[] = [];
+      for (const link of rawLinks) {
+        const obj = link && typeof link === "object" ? (link as Record<string, unknown>) : null;
+        const href = typeof obj?.url === "string" ? obj.url : "";
+        if (!href) continue;
+        links.push({
+          label: typeof obj?.label === "string" && obj.label.trim() ? obj.label : "Careers",
+          url: href,
+          source: typeof obj?.source === "string" ? obj.source : undefined,
+          verified: obj?.verified === true,
+        });
+      }
+
+      if (links.length > 0) {
+        nextTarget.careerUrl = links[0].url;
+        nextTarget.careerLinks = links.slice(0, 6);
+        nextTarget.careerCheckedAt = typeof payload.checkedAt === "string" ? payload.checkedAt : new Date().toISOString();
+      }
+    } catch {
+      // Fallback: keep homepage URL only.
+    }
+
     const nextTargets = mergeCareerTargets(existing, [...existing, nextTarget]);
     return saveAppSettings({
       ...settings,
