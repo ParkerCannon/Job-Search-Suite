@@ -24,6 +24,7 @@ export async function PUT(request: Request) {
       profileLinks: {
         linkedin: body.profileLinks?.linkedin ?? current.profileLinks.linkedin,
         indeed: body.profileLinks?.indeed ?? current.profileLinks.indeed,
+        jobBoards: Array.isArray(body.profileLinks?.jobBoards) ? body.profileLinks!.jobBoards : current.profileLinks.jobBoards ?? [],
       },
       pdfPageMode: body.pdfPageMode === "multiple" ? "multiple" : body.pdfPageMode === "single" ? "single" : current.pdfPageMode,
     });

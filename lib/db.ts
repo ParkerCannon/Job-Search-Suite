@@ -544,6 +544,16 @@ export async function getSettings(): Promise<AppSettings> {
     profileLinks: {
       linkedin: typeof parsed.profileLinks?.linkedin === "string" ? parsed.profileLinks.linkedin.trim() : "",
       indeed: typeof parsed.profileLinks?.indeed === "string" ? parsed.profileLinks.indeed.trim() : "",
+      jobBoards: Array.isArray(parsed.profileLinks?.jobBoards)
+        ? parsed.profileLinks.jobBoards
+            .map((v: any, i: number) => {
+              const url = typeof v?.url === "string" ? v.url.trim().slice(0, 500) : "";
+              if (!url) return null;
+              return { id: typeof v?.id === "string" && v.id ? v.id : `job-board-${i + 1}`, name: typeof v?.name === "string" ? v.name.trim().slice(0, 80) : "", url };
+            })
+            .filter(Boolean)
+            .slice(0, 30) as any
+        : [],
     },
     pdfPageMode: parsed.pdfPageMode === "multiple" ? "multiple" : "single",
   };
@@ -559,6 +569,16 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
     profileLinks: {
       linkedin: typeof settings.profileLinks?.linkedin === "string" ? settings.profileLinks.linkedin.trim() : "",
       indeed: typeof settings.profileLinks?.indeed === "string" ? settings.profileLinks.indeed.trim() : "",
+      jobBoards: Array.isArray(settings.profileLinks?.jobBoards)
+        ? settings.profileLinks.jobBoards
+            .map((v: any, i: number) => {
+              const url = typeof v?.url === "string" ? v.url.trim().slice(0, 500) : "";
+              if (!url) return null;
+              return { id: typeof v?.id === "string" && v.id ? v.id : `job-board-${i + 1}`, name: typeof v?.name === "string" ? v.name.trim().slice(0, 80) : "", url };
+            })
+            .filter(Boolean)
+            .slice(0, 30) as any
+        : [],
     },
     pdfPageMode: settings.pdfPageMode === "multiple" ? "multiple" : "single",
   };

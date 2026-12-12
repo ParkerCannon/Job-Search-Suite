@@ -295,6 +295,99 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
     });
   }
 
+  async function reorderCareerTargets(nextTargets: import("@/lib/types").CareerTarget[]): Promise<boolean> {
+    if (!settings) return false;
+    return saveAppSettings({
+      ...settings,
+      jobDiscovery: {
+        ...settings.jobDiscovery,
+        careerTargets: nextTargets,
+      },
+    });
+  }
+
+  async function addJobBoard(name: string, url: string): Promise<boolean> {
+    if (!settings) { notify("Settings are still loading.", true); return false; }
+    const raw = url.trim();
+    if (!raw) { notify("Enter a job board URL.", true); return false; }
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+    let normalized = "";
+    try {
+      const u = new URL(withScheme);
+      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("bad");
+      if (!u.hostname.includes(".")) throw new Error("bad");
+      u.hash = "";
+      normalized = u.toString();
+    } catch {
+      notify("Enter a valid job board URL (http/https).", true);
+      return false;
+    }
+    const existing = settings.profileLinks.jobBoards ?? [];
+    const all = unifiedJobBoards(settings.profileLinks, existing);
+    if (all.some((b) => b.url.toLowerCase() === normalized.toLowerCase())) {
+      notify("That job board page is already saved.", true);
+      return false;
+    }
+    const next = [...all, { id: `job-board-${Date.now()}`, name: name.trim().slice(0, 80), url: normalized }];
+    return saveJobBoards(next);
+  }
+
+  function unifiedJobBoards(profileLinks: { linkedin: string; indeed: string; jobBoards?: { id: string; name: string; url: string }[] }, jobBoards: { id: string; name: string; url: string }[]) {
+    const items: { id: string; name: string; url: string }[] = [];
+    const seen = new Set<string>();
+    const push = (item: { id: string; name: string; url: string }) => {
+      const key = item.url.trim().toLowerCase();
+      if (!item.url.trim() || seen.has(key)) return;
+      seen.add(key);
+      items.push(item);
+    };
+    // Preserve existing saved order when present (including builtin ids)
+    for (const b of jobBoards) {
+      if (b.id === "builtin-linkedin") { if (profileLinks.linkedin.trim()) push({ ...b, name: b.name || "LinkedIn", url: profileLinks.linkedin }); continue; }
+      if (b.id === "builtin-indeed") { if (profileLinks.indeed.trim()) push({ ...b, name: b.name || "Indeed", url: profileLinks.indeed }); continue; }
+      push(b);
+    }
+    // Ensure builtins exist if not already in list
+    const hasLinkedIn = items.some((b) => b.id === "builtin-linkedin");
+    const hasIndeed = items.some((b) => b.id === "builtin-indeed");
+    if (!hasLinkedIn && profileLinks.linkedin.trim()) items.unshift({ id: "builtin-linkedin", name: "LinkedIn", url: profileLinks.linkedin });
+    if (!hasIndeed && profileLinks.indeed.trim()) items.splice(hasLinkedIn ? 1 : 0, 0, { id: "builtin-indeed", name: "Indeed", url: profileLinks.indeed });
+    return items;
+  }
+
+  async function saveJobBoards(next: { id: string; name: string; url: string }[]): Promise<boolean> {
+    if (!settings) return false;
+    // Keep builtin linkedin/indeed fields in sync for compatibility.
+    const linkedinFinal = next.some((b) => b.id === "builtin-linkedin")
+      ? (next.find((b) => b.id === "builtin-linkedin")?.url ?? settings.profileLinks.linkedin)
+      : "";
+    const indeedFinal = next.some((b) => b.id === "builtin-indeed")
+      ? (next.find((b) => b.id === "builtin-indeed")?.url ?? settings.profileLinks.indeed)
+      : "";
+    return saveAppSettings({
+      ...settings,
+      profileLinks: {
+        ...settings.profileLinks,
+        linkedin: linkedinFinal,
+        indeed: indeedFinal,
+        jobBoards: next,
+      },
+    });
+  }
+
+  async function removeJobBoard(id: string): Promise<boolean> {
+    if (!settings) return false;
+    const all = unifiedJobBoards(settings.profileLinks, settings.profileLinks.jobBoards ?? []);
+    const next = all.filter((b) => b.id !== id);
+    if (next.length === all.length) return false;
+    return saveJobBoards(next);
+  }
+
+  async function reorderJobBoards(next: { id: string; name: string; url: string }[]): Promise<boolean> {
+    if (!settings) return false;
+    return saveJobBoards(next);
+  }
+
   async function addCareerTarget(name: string, url: string): Promise<boolean> {
     if (!settings) {
       notify("Settings are still loading.", true);
@@ -577,6 +670,11 @@ export default function App({ store = serverStore }: { store?: AppStore }) {
                   careerTargets={settings.jobDiscovery?.careerTargets ?? []}
                   onAddCareerTarget={addCareerTarget}
                   onRemoveCareerTarget={removeCareerTarget}
+                  onReorderCareerTargets={reorderCareerTargets}
+                  jobBoards={unifiedJobBoards(settings.profileLinks, settings.profileLinks.jobBoards ?? [])}
+                  onAddJobBoard={addJobBoard}
+                  onRemoveJobBoard={removeJobBoard}
+                  onReorderJobBoards={reorderJobBoards}
                 />
               )}
               {section === "settings" && (

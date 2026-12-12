@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Eye,
   FolderDown,
+  GripVertical,
   Heading1,
   Heading2,
   Heading3,
@@ -48,6 +49,11 @@ type Props = {
   careerTargets?: CareerTarget[];
   onAddCareerTarget?: (name: string, url: string) => Promise<boolean>;
   onRemoveCareerTarget?: (id: string) => Promise<boolean>;
+  onReorderCareerTargets?: (targets: CareerTarget[]) => Promise<boolean>;
+  jobBoards?: { id: string; name: string; url: string }[];
+  onAddJobBoard?: (name: string, url: string) => Promise<boolean>;
+  onRemoveJobBoard?: (id: string) => Promise<boolean>;
+  onReorderJobBoards?: (items: { id: string; name: string; url: string }[]) => Promise<boolean>;
 };
 
 type Selection = { start: number; end: number };
@@ -143,7 +149,7 @@ function normalizeExternalUrl(value: string | undefined): string {
   return `https://${raw.replace(/^\/+/, "")}`;
 }
 
-export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false, profileLinks, careerTargets = [], onAddCareerTarget, onRemoveCareerTarget }: Props) {
+export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = false, profileLinks, careerTargets = [], onAddCareerTarget, onRemoveCareerTarget, onReorderCareerTargets, jobBoards = [], onAddJobBoard, onRemoveJobBoard, onReorderJobBoards }: Props) {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { title: string; content: string }>>({});
@@ -156,6 +162,17 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const [careerName, setCareerName] = useState("");
   const [careerUrl, setCareerUrl] = useState("");
   const [careerBusy, setCareerBusy] = useState(false);
+  const [draggingCareerId, setDraggingCareerId] = useState<string | null>(null);
+  const [dragOverCareerId, setDragOverCareerId] = useState<string | null>(null);
+  const draggingCareerIdRef = useRef<string | null>(null);
+
+  const [addingBoard, setAddingBoard] = useState(false);
+  const [boardName, setBoardName] = useState("");
+  const [boardUrl, setBoardUrl] = useState("");
+  const [boardBusy, setBoardBusy] = useState(false);
+  const [draggingBoardId, setDraggingBoardId] = useState<string | null>(null);
+  const [dragOverBoardId, setDragOverBoardId] = useState<string | null>(null);
+  const draggingBoardIdRef = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingSelection = useRef<{ id: string } & Selection | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -418,6 +435,85 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   const profileButtonOn = "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200";
   const profileButtonOff = "border-white/[0.05] bg-white/[0.02] text-slate-600 cursor-not-allowed";
 
+  const unifiedJobBoards = useMemo(() => {
+    const items: { id: string; name: string; url: string; builtin?: "linkedin" | "indeed" }[] = [];
+    const seen = new Set<string>();
+    const push = (item: { id: string; name: string; url: string; builtin?: "linkedin" | "indeed" }) => {
+      const key = item.url.trim().toLowerCase();
+      if (!item.url.trim() || seen.has(key)) return;
+      seen.add(key);
+      items.push(item);
+    };
+    for (const b of jobBoards) {
+      if (b.id === "builtin-linkedin") { if (linkedinUrl) push({ id: "builtin-linkedin", name: "LinkedIn", url: linkedinUrl, builtin: "linkedin" }); continue; }
+      if (b.id === "builtin-indeed") { if (indeedUrl) push({ id: "builtin-indeed", name: "Indeed", url: indeedUrl, builtin: "indeed" }); continue; }
+      const href = normalizeExternalUrl(b.url);
+      if (href) push({ id: b.id, name: b.name, url: href });
+    }
+    if (!items.some((b) => b.id === "builtin-linkedin") && linkedinUrl) items.unshift({ id: "builtin-linkedin", name: "LinkedIn", url: linkedinUrl, builtin: "linkedin" });
+    if (!items.some((b) => b.id === "builtin-indeed") && indeedUrl) items.splice(items.some((b) => b.id === "builtin-linkedin") ? 1 : 0, 0, { id: "builtin-indeed", name: "Indeed", url: indeedUrl, builtin: "indeed" });
+    return items;
+  }, [jobBoards, linkedinUrl, indeedUrl]);
+
+  async function handleCareerDrop(targetId: string) {
+    const sourceId = draggingCareerIdRef.current ?? draggingCareerId;
+    setDragOverCareerId(null);
+    if (!sourceId || sourceId === targetId || !onReorderCareerTargets) return;
+    const from = careerTargets.findIndex((t) => t.id === sourceId);
+    const to = careerTargets.findIndex((t) => t.id === targetId);
+    if (from < 0 || to < 0) {
+      draggingCareerIdRef.current = null;
+      setDraggingCareerId(null);
+      return;
+    }
+    const next = [...careerTargets];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    draggingCareerIdRef.current = null;
+    setDraggingCareerId(null);
+    await onReorderCareerTargets(next);
+  }
+
+  async function handleBoardDrop(targetId: string) {
+    const sourceId = draggingBoardIdRef.current ?? draggingBoardId;
+    setDragOverBoardId(null);
+    if (!sourceId || sourceId === targetId || !onReorderJobBoards) return;
+    const from = unifiedJobBoards.findIndex((b) => b.id === sourceId);
+    const to = unifiedJobBoards.findIndex((b) => b.id === targetId);
+    if (from < 0 || to < 0) {
+      draggingBoardIdRef.current = null;
+      setDraggingBoardId(null);
+      return;
+    }
+    const next = [...unifiedJobBoards];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    draggingBoardIdRef.current = null;
+    setDraggingBoardId(null);
+    await onReorderJobBoards(next.map(({ id, name, url }) => ({ id, name, url })));
+  }
+
+  async function submitJobBoard() {
+    const name = boardName.trim();
+    const url = boardUrl.trim();
+    if (!url) {
+      window.alert("Enter a job board URL.");
+      return;
+    }
+    if (!onAddJobBoard) return;
+    setBoardBusy(true);
+    try {
+      const ok = await onAddJobBoard(name, url);
+      if (ok) {
+        setBoardName("");
+        setBoardUrl("");
+        setAddingBoard(false);
+      }
+    } finally {
+      setBoardBusy(false);
+    }
+  }
+
   async function submitCareerTarget() {
     const name = careerName.trim();
     const url = careerUrl.trim();
@@ -442,31 +538,104 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
   return (
     <div className={fullPage ? "flex min-h-[calc(100vh-6rem)] flex-col" : undefined}>
       <div className="mb-4 flex flex-col items-start gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {linkedinUrl ? (
-            <a href={linkedinUrl} target="_blank" rel="noreferrer noopener" className={`${profileButtonBase} ${profileButtonOn}`} title="Open LinkedIn profile">
-              <Linkedin className="h-3.5 w-3.5" />
-              LinkedIn
-              <ExternalLink className="h-3 w-3 opacity-60" />
-            </a>
-          ) : (
-            <span className={`${profileButtonBase} ${profileButtonOff}`} title="Set your LinkedIn URL in Settings">
-              <Linkedin className="h-3.5 w-3.5" />
-              LinkedIn
-            </span>
+        <div className="flex w-full flex-col items-start gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-500">Job board pages</span>
+            <button
+              type="button"
+              onClick={() => setAddingBoard((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10 hover:text-accent-200"
+            >
+              <Plus className="h-3 w-3" />
+              Add job board
+            </button>
+          </div>
+
+          {addingBoard && (
+            <div className="flex w-full max-w-2xl flex-wrap items-end gap-2 rounded-lg border border-white/[0.07] bg-ink-900/40 p-2.5">
+              <label className="min-w-[180px] flex-1">
+                <span className="mb-1 block text-[10px] text-slate-500">Board name</span>
+                <input
+                  value={boardName}
+                  onChange={(e) => setBoardName(e.target.value)}
+                  className="w-full rounded-md border border-white/[0.08] bg-ink-900/80 px-2.5 py-1.5 text-[12px] text-slate-200 outline-none focus:border-accent-500/40"
+                  placeholder="LinkedIn / Indeed / etc."
+                />
+              </label>
+              <label className="min-w-[240px] flex-[2]">
+                <span className="mb-1 block text-[10px] text-slate-500">Job board URL</span>
+                <input
+                  value={boardUrl}
+                  onChange={(e) => setBoardUrl(e.target.value)}
+                  className="w-full rounded-md border border-white/[0.08] bg-ink-900/80 px-2.5 py-1.5 text-[12px] text-slate-200 outline-none focus:border-accent-500/40"
+                  placeholder="https://..."
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submitJobBoard(); } }}
+                />
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void submitJobBoard()}
+                  disabled={boardBusy || !onAddJobBoard}
+                  className="inline-flex items-center gap-1 rounded-md border border-accent-500/30 bg-accent-500/10 px-2.5 py-1.5 text-[11px] font-medium text-accent-200 transition hover:bg-accent-500/20 disabled:opacity-50"
+                >
+                  <Save className="h-3 w-3" />
+                  {boardBusy ? "Saving..." : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAddingBoard(false); setBoardName(""); setBoardUrl(""); }}
+                  className="inline-flex items-center rounded-md border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-slate-400 transition hover:bg-white/[0.05] hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           )}
-          {indeedUrl ? (
-            <a href={indeedUrl} target="_blank" rel="noreferrer noopener" className={`${profileButtonBase} ${profileButtonOn}`} title="Open Indeed profile">
-              <BriefcaseBusiness className="h-3.5 w-3.5" />
-              Indeed
-              <ExternalLink className="h-3 w-3 opacity-60" />
-            </a>
-          ) : (
-            <span className={`${profileButtonBase} ${profileButtonOff}`} title="Set your Indeed URL in Settings">
-              <BriefcaseBusiness className="h-3.5 w-3.5" />
-              Indeed
-            </span>
-          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {unifiedJobBoards.length === 0 ? (
+              <span className="text-[11px] text-slate-500">No job board pages saved. LinkedIn/Indeed shortcuts appear here when set in Settings.</span>
+            ) : (
+              unifiedJobBoards.map((board) => {
+                const href = normalizeExternalUrl(board.url);
+                if (!href) return null;
+                const label = board.name?.trim() || (() => { try { return new URL(href).hostname.replace(/^www\./, ""); } catch { return "Job board"; } })();
+                const dragging = draggingBoardId === board.id;
+                const dragOver = dragOverBoardId === board.id && draggingBoardId !== board.id;
+                const icon = board.builtin === "linkedin" ? <Linkedin className="h-3.5 w-3.5" /> : board.builtin === "indeed" ? <BriefcaseBusiness className="h-3.5 w-3.5" /> : <Link2 className="h-3 w-3 text-slate-500" />;
+                return (
+                  <div
+                    key={board.id}
+                    draggable={Boolean(onReorderJobBoards)}
+                    onDragStart={(e) => { draggingBoardIdRef.current = board.id; setDraggingBoardId(board.id); try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", board.id); } catch {} }}
+                    onDragEnd={() => { draggingBoardIdRef.current = null; setDraggingBoardId(null); setDragOverBoardId(null); }}
+                    onDragOver={(e) => { if (!onReorderJobBoards || (!draggingBoardIdRef.current && !draggingBoardId)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = "move"; } catch {} if (dragOverBoardId !== board.id) setDragOverBoardId(board.id); }}
+                    onDragLeave={() => { if (dragOverBoardId === board.id) setDragOverBoardId(null); }}
+                    onDrop={(e) => { e.preventDefault(); void handleBoardDrop(board.id); }}
+                    className={`relative inline-flex items-center rounded-md border text-[11px] text-slate-300 transition ${dragging ? "border-accent-500/40 bg-accent-500/10 opacity-50" : dragOver ? "border-accent-400/70 bg-accent-500/10 ring-1 ring-accent-400/40" : "border-white/[0.08] bg-white/[0.03] hover:border-accent-500/30 hover:bg-accent-500/10"}`}
+                  >
+                    {dragOver && <span className="absolute -left-1.5 top-1 bottom-1 w-1 rounded-full bg-accent-400" aria-hidden="true" />}
+                    {onReorderJobBoards && (
+                      <span className="inline-flex items-center self-stretch border-r border-white/[0.06] px-1 text-slate-500 cursor-grab active:cursor-grabbing" title="Drag to reorder" aria-hidden="true">
+                        <GripVertical className="h-3 w-3" />
+                      </span>
+                    )}
+                    <a href={href} target="_blank" rel="noreferrer noopener" draggable={false} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 hover:text-accent-200" title={href}>
+                      {icon}
+                      <span className="max-w-[220px] truncate">{label}</span>
+                      <ExternalLink className="h-3 w-3 opacity-60" />
+                    </a>
+                    {onRemoveJobBoard && (
+                      <button type="button" onClick={() => void onRemoveJobBoard(board.id)} className="inline-flex h-full items-center self-stretch border-l border-white/[0.06] px-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300" title={`Remove ${label}`} aria-label={`Remove ${label}`}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
 
         <div className="flex w-full flex-col items-start gap-2">
@@ -532,15 +701,48 @@ export default function NotesPanel({ notes, busy, onSave, onDelete, fullPage = f
                 const href = normalizeExternalUrl(target.careerUrl || target.url);
                 if (!href) return null;
                 const label = target.name?.trim() || (() => { try { return new URL(href).hostname.replace(/^www\./, ""); } catch { return "Career page"; } })();
+                const dragging = draggingCareerId === target.id;
+                const dragOver = dragOverCareerId === target.id && draggingCareerId !== target.id;
                 return (
                   <div
                     key={target.id || href}
-                    className="inline-flex items-center rounded-md border border-white/[0.08] bg-white/[0.03] text-[11px] text-slate-300 transition hover:border-accent-500/30 hover:bg-accent-500/10"
+                    draggable={Boolean(onReorderCareerTargets)}
+                    onDragStart={(e) => {
+                      draggingCareerIdRef.current = target.id;
+                      setDraggingCareerId(target.id);
+                      try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", target.id); } catch {}
+                    }}
+                    onDragEnd={() => { draggingCareerIdRef.current = null; setDraggingCareerId(null); setDragOverCareerId(null); }}
+                    onDragOver={(e) => {
+                      if (!onReorderCareerTargets || (!draggingCareerIdRef.current && !draggingCareerId)) return;
+                      e.preventDefault();
+                      try { e.dataTransfer.dropEffect = "move"; } catch {}
+                      if (dragOverCareerId !== target.id) setDragOverCareerId(target.id);
+                    }}
+                    onDragLeave={() => { if (dragOverCareerId === target.id) setDragOverCareerId(null); }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      void handleCareerDrop(target.id);
+                    }}
+                    className={`relative inline-flex items-center rounded-md border text-[11px] text-slate-300 transition ${
+                      dragging
+                        ? "border-accent-500/40 bg-accent-500/10 opacity-50"
+                        : dragOver
+                          ? "border-accent-400/70 bg-accent-500/10 ring-1 ring-accent-400/40"
+                          : "border-white/[0.08] bg-white/[0.03] hover:border-accent-500/30 hover:bg-accent-500/10"
+                    }`}
                   >
+                    {dragOver && <span className="absolute -left-1.5 top-1 bottom-1 w-1 rounded-full bg-accent-400" aria-hidden="true" />}
+                    {onReorderCareerTargets && (
+                      <span className="inline-flex items-center self-stretch border-r border-white/[0.06] px-1 text-slate-500 cursor-grab active:cursor-grabbing" title="Drag to reorder" aria-hidden="true">
+                        <GripVertical className="h-3 w-3" />
+                      </span>
+                    )}
                     <a
                       href={href}
                       target="_blank"
                       rel="noreferrer noopener"
+                      draggable={false}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 hover:text-accent-200"
                       title={href}
                     >

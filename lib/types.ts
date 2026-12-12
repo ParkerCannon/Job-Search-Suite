@@ -410,9 +410,16 @@ export const DEFAULT_JOB_DISCOVERY_SETTINGS: JobDiscoverySettings = {
   careerTargets: [],
 };
 
+export interface JobBoardLink {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface ProfileLinksSettings {
   linkedin: string;
   indeed: string;
+  jobBoards?: JobBoardLink[];
 }
 
 export const JOB_SOURCE_IDS: JobSourceId[] = [

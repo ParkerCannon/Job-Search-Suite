@@ -67,6 +67,19 @@ function emptyState(): LocalState {
   };
 }
 
+function readJobBoards(value: unknown): { id: string; name: string; url: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((v, i) => {
+      const r = isRecord(v) ? v : {};
+      const url = asText(r.url).slice(0, 500);
+      if (!url) return null;
+      return { id: asText(r.id) || `job-board-${i + 1}`, name: asText(r.name).slice(0, 80), url };
+    })
+    .filter((v): v is { id: string; name: string; url: string } => Boolean(v))
+    .slice(0, 30);
+}
+
 function readSettings(value: unknown): AppSettings {
   const input = isRecord(value) ? value : {};
   const ai = isRecord(input.ai) ? input.ai : {};
@@ -91,7 +104,7 @@ function readSettings(value: unknown): AppSettings {
     weights: normalizedWeights,
     targetRole: asText(input.targetRole),
     jobDiscovery: normalizeJobDiscoverySettings(input.jobDiscovery),
-    profileLinks: { linkedin: asText(links.linkedin), indeed: asText(links.indeed) },
+    profileLinks: { linkedin: asText(links.linkedin), indeed: asText(links.indeed), jobBoards: readJobBoards(links.jobBoards) },
     pdfPageMode: input.pdfPageMode === "multiple" ? "multiple" : "single",
   };
 }
@@ -446,6 +459,7 @@ class LocalStore implements AppStore {
         profileLinks: {
           linkedin: asText(merged.linkedin).trim(),
           indeed: asText(merged.indeed).trim(),
+          jobBoards: Array.isArray(merged.jobBoards) ? merged.jobBoards : state.settings.profileLinks.jobBoards ?? [],
         },
       }),
     );
